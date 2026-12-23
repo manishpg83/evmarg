@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 150'%3E%3Cpath d='M72 12 C39 12 15 36 15 67 C15 96 48 124 72 145 C96 124 129 96 129 67 C129 36 105 12 72 12Z' fill='%23B6F542'/%3E%3Cpath d='M79 29 L45 77 H69 L60 112 L101 60 H76 L79 29Z' fill='%23111827'/%3E%3C/svg%3E">
+<title>Privacy - EVMarg mockup</title>
+<style>
+/* Inline copy of ../tokens.css */
+:root{color-scheme:light;--c-ink:#1B2429;--c-page:#EEF1F0;--c-surface:#FFF;--c-line:#C9D0CE;--c-control:#6F7C83;--c-brand:#B6F542;--c-link:#0A4F8F;--c-focus:#0A4F8F;--font:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari","Kohinoor Devanagari","Nirmala UI",sans-serif;--t-s:.875rem;--t-m:1rem;--t-l:1.25rem;--t-xl:1.625rem;--lh:1.5;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:24px;--tap:48px;--w-text:720px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--c-page);color:var(--c-ink);font:400 var(--t-m)/var(--lh) var(--font);overflow-wrap:break-word}
+h1{font-size:var(--t-xl);line-height:1.25;margin:0 0 var(--s-3)}h2{font-size:var(--t-l);line-height:1.3;margin:var(--s-5) 0 var(--s-2)}p{margin:0 0 var(--s-3)}
+a{color:var(--c-link)}:focus-visible{outline:3px solid var(--c-focus);outline-offset:2px}
+.mock{background:var(--c-surface);border-bottom:2px dashed var(--c-control);padding:var(--s-2) var(--s-4);font-size:var(--t-s)}
+.skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;background:var(--c-surface);padding:var(--s-3);z-index:9}
+.top{background:var(--c-ink);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:0 var(--s-4);min-height:56px;column-gap:var(--s-4)}
+.top a{color:var(--c-surface);display:inline-flex;align-items:center;min-height:var(--tap)}.top a:focus-visible{outline-color:var(--c-brand);outline-offset:-3px}
+.logo{font-weight:800;font-size:var(--t-l);text-decoration:none;gap:6px}.logo b{font-weight:inherit;color:var(--c-brand)}.logo svg{flex:none}
+[hidden]{display:none!important}.mock select{font:inherit;min-height:32px;max-width:100%}
+.wrap{max-width:var(--w-text);margin:0 auto;padding:var(--s-4)}
+.foot{padding:var(--s-4);border-top:1px solid var(--c-line);background:var(--c-surface);display:flex;flex-wrap:wrap;column-gap:var(--s-5)}.foot a{min-height:44px;display:inline-flex;align-items:center}
+</style>
+</head>
+<body>
+<div class="mock"><strong>Mockup.</strong> Draft text from requirements section 7. A professional must review it before use.
+<label>State <select id="state"><option value="email">Contact email, invented test address</option><option value="noemail">Contact email not yet supplied</option></select></label></div>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="logo" href="home.html" aria-label="EVMarg"><svg viewBox="0 0 144 150" width="38.4" height="40" aria-hidden="true"><path d="M72 12 C39 12 15 36 15 67 C15 96 48 124 72 145 C96 124 129 96 129 67 C129 36 105 12 72 12Z" fill="#B6F542"/><path d="M79 29 L45 77 H69 L60 112 L101 60 H76 L79 29Z" fill="#111827"/></svg><span><b>EV</b>Marg</span></a><nav aria-label="Main"><a href="browse.html">Browse by state</a></nav></header>
+<main class="wrap" id="main" tabindex="-1"><h1>Privacy</h1>
+<h2>Your location</h2><p>We ask for your location only when you press "Use my location". We use it to run that search and do not store it. You can search by place name or browse by state instead.</p>
+<h2>What you search for</h2><p>We do not store the places you search for. Your filter choices stay on your device until you close the tab.</p>
+<h2>Security logs</h2><p>Our servers record IP addresses to prevent abuse. We keep these logs for 180 days, in India. [Period to be confirmed]</p>
+<h2>Map and place search</h2><p>[Supplier name] provides our map and place search. It receives your IP address and the area you view or search.</p>
+<h2>Daily totals</h2><p>We count searches, stations opened and Directions presses for each day. The totals contain no IP address, device identifier or coordinates.</p>
+<h2>If you email us</h2><p>We use your email address and message to deal with the mistake or removal request. They stay in our mailbox, not on this site. We delete them 12 months after the matter is closed.</p>
+<h2 id="contact">Contact</h2>
+<p data-s="email">To report a mistake or ask for a station to be removed, email <a href="mailto:contact@evmarg.example">contact@evmarg.example</a></p>
+<p data-s="noemail" hidden>To report a mistake or ask for a station to be removed, email <b>[CONTACT EMAIL NOT YET SUPPLIED]</b></p>
+<p>EVMarg is run by [Legal name of the owner].</p>
+</main>
+<footer class="foot"><a href="about-data.html">About the data</a><a href="networks.html">Networks we cover</a><a href="browse.html">Browse by state</a><a href="privacy.html">Privacy</a></footer>
+<script>
+(() => {
+const sel = document.getElementById('state');
+const load = () => {
+ const h = location.hash.slice(1), known = [...sel.options].some(o => o.value === h);
+ if (known) sel.value = h;
+ document.querySelectorAll('[data-s]').forEach(e => { e.hidden = e.dataset.s !== sel.value; });
+ if (known) document.getElementById('contact').scrollIntoView();
+};
+sel.onchange = () => { location.hash = sel.value; };
+addEventListener('hashchange', load); load();
+})();
+</script>
+</body>
+</html>

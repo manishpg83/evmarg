@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 150'%3E%3Cpath d='M72 12 C39 12 15 36 15 67 C15 96 48 124 72 145 C96 124 129 96 129 67 C129 36 105 12 72 12Z' fill='%23B6F542'/%3E%3Cpath d='M79 29 L45 77 H69 L60 112 L101 60 H76 L79 29Z' fill='%23111827'/%3E%3C/svg%3E">
+<title>EVMarg - Find an EV charger for your car (mockup)</title>
+<style>
+/* Inline copy of ../tokens.css */
+:root{color-scheme:light;--c-ink:#1B2429;--c-muted:#4E5B62;--c-page:#EEF1F0;--c-surface:#FFF;--c-line:#C9D0CE;--c-control:#6F7C83;--c-brand:#B6F542;--c-brand-hover:#C9FA70;--c-link:#0A4F8F;--c-link-soft:#E3EEF8;--c-warn:#6B4700;--c-warn-soft:#FFF3D1;--c-bad:#A3261B;--c-bad-soft:#FBE9E7;--c-focus:#0A4F8F;--font:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari","Kohinoor Devanagari","Nirmala UI",sans-serif;--t-s:.875rem;--t-m:1rem;--t-l:1.25rem;--t-xl:1.625rem;--t-2xl:2.125rem;--lh:1.5;--s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:24px;--s-6:32px;--s-7:48px;--tap:48px;--r-s:4px;--r-m:8px;--sh-2:0 6px 24px rgb(27 36 41/.3);--w-text:720px}
+/* Shared parts */
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--c-page);color:var(--c-ink);font:400 var(--t-m)/var(--lh) var(--font);overflow-wrap:break-word}
+:lang(hi){line-height:1.7}
+h1{font-size:var(--t-xl);line-height:1.25;margin:0 0 var(--s-2);text-wrap:balance}h1:lang(hi){line-height:1.45}h2{font-size:var(--t-l);line-height:1.35;margin:0 0 var(--s-2)}p{margin:0 0 var(--s-2)}
+a{color:var(--c-link)}:focus-visible{outline:3px solid var(--c-focus);outline-offset:2px}
+.mock{background:var(--c-surface);border-bottom:2px dashed var(--c-control);padding:var(--s-2) var(--s-4);font-size:var(--t-s);display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center}
+.mock select{font:inherit;min-height:32px;max-width:100%}
+.skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;background:var(--c-surface);padding:var(--s-3);z-index:9}
+.top{background:var(--c-ink);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:0 var(--s-4);min-height:56px;column-gap:var(--s-4)}
+.top a{color:var(--c-surface);display:inline-flex;align-items:center;min-height:var(--tap)}.top a:focus-visible,.hero .btn:focus-visible,.hero input:focus-visible,.hero a:focus-visible{outline-color:var(--c-brand);outline-offset:3px}
+.logo{font-weight:800;font-size:var(--t-l);text-decoration:none;gap:6px}.logo b{font-weight:inherit;color:var(--c-brand)}.logo svg{flex:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s-2);min-height:var(--tap);padding:var(--s-2) var(--s-4);border:2px solid var(--c-ink);border-radius:var(--r-m);background:var(--c-surface);color:var(--c-ink);font:700 var(--t-m)/1.4 var(--font);text-decoration:none;cursor:pointer}
+.btn:hover{background:var(--c-link-soft)}.btn.sign{background:var(--c-brand)}.btn.sign:hover{background:var(--c-brand-hover)}
+.note{display:flex;gap:var(--s-3);background:var(--c-link-soft);color:var(--c-ink);border:1px solid var(--c-link);border-radius:var(--r-m);padding:var(--s-3);margin:0 0 var(--s-3)}
+.note.warn{background:var(--c-warn-soft);border-color:var(--c-warn)}.note p:last-child{margin:0}
+.note a:focus-visible,.note .btn:focus-visible{outline-color:var(--c-focus)!important}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.note .ic{margin-top:2px}
+.small{font-size:var(--t-s)}
+.foot{padding:var(--s-4);border-top:1px solid var(--c-line);background:var(--c-surface);display:flex;flex-wrap:wrap;column-gap:var(--s-5)}.foot a{min-height:44px;display:inline-flex;align-items:center}
+/* This screen */
+.hero{background:var(--c-ink);color:var(--c-surface);padding:var(--s-4) var(--s-4) 0}
+.in{max-width:var(--w-text);margin:0 auto}
+.lane{height:6px;margin:var(--s-5) calc(-1*var(--s-4)) 0;background:repeating-linear-gradient(90deg,var(--c-brand) 0 40px,transparent 40px 72px);transform:translateY(-12px)}
+.big{width:100%;min-height:60px;font-size:var(--t-l);margin:var(--s-2) 0 var(--s-4)}
+label.f{display:block;font-weight:700;margin-bottom:var(--s-1)}
+.row{display:flex;gap:var(--s-2)}.row input{flex:1;min-width:0;min-height:var(--tap);border:2px solid var(--c-surface);border-radius:var(--r-m);background:var(--c-surface);color:var(--c-ink);font:400 var(--t-m)/1.4 var(--font);padding:0 var(--s-3)}
+.sug{list-style:none;margin:var(--s-1) 0 0;padding:0;background:var(--c-surface);border-radius:var(--r-m);overflow:hidden}
+.sug a{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 var(--s-3);padding:var(--s-3);min-height:var(--tap);color:var(--c-ink);border-bottom:1px solid var(--c-line)}.sug a:hover{background:var(--c-link-soft)}.sug a:focus-visible{outline-color:var(--c-focus);outline-offset:-3px}.sug span+span{color:var(--c-muted);font-size:var(--t-s)}
+.cov{padding:var(--s-4)}
+.areas{list-style:none;margin:0 0 var(--s-2);padding:0}.areas li{padding:var(--s-2) 0;border-bottom:1px solid var(--c-line)}
+.areas a{display:inline-flex;align-items:center;min-height:32px;font-weight:700}.areas span{display:flex;gap:6px;align-items:center;font-size:var(--t-s)}.areas .p{color:var(--c-warn)}
+@media(min-width:960px){.hero{padding-top:var(--s-7)}h1{font-size:var(--t-2xl)}.cov{padding:var(--s-6)}}
+</style>
+</head>
+<body>
+<svg hidden><defs>
+<symbol id="i-loc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19zM12 10v4M12 17v.5"/></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="i-half" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 8H4.5M12 13H3.500M12 18H5.500"/></symbol>
+</defs></svg>
+<div class="mock"><strong>Mockup. Test data, not real stations.</strong>
+<label>State <select id="state">
+<option value="default">Default, test data</option>
+<option value="gujarat">Launch wording, Gujarat</option>
+<option value="two">Two covered states</option>
+<option value="locating">Finding location</option>
+<option value="denied">Location refused</option>
+<option value="noloc">Location not found in 10 seconds</option>
+<option value="suggest">Place suggestions</option>
+<option value="notfound">Place not recognised</option>
+<option value="placedown">Place search unavailable</option>
+<option value="offline">Offline</option>
+<option value="hindi">Hindi length test (unchecked text)</option>
+</select></label></div>
+<a class="skip" href="#main">Skip to search</a>
+<header class="top"><a class="logo" href="home.html" aria-label="EVMarg"><svg viewBox="0 0 144 150" width="38.4" height="40" aria-hidden="true"><path d="M72 12 C39 12 15 36 15 67 C15 96 48 124 72 145 C96 124 129 96 129 67 C129 36 105 12 72 12Z" fill="#B6F542"/><path d="M79 29 L45 77 H69 L60 112 L101 60 H76 L79 29Z" fill="#111827"/></svg><span><b>EV</b>Marg</span></a><nav aria-label="Main"><a href="browse.html" data-hi="राज्य के अनुसार देखें">Browse by state</a></nav></header>
+<main id="main" tabindex="-1">
+<section class="hero"><div class="in">
+ <h1 data-hi="अपनी इलेक्ट्रिक कार के लिए चार्जर खोजें">Find a charger for your electric car</h1>
+ <p data-hi="एक ही खोज में कई चार्जिंग नेटवर्क। साइन-इन की ज़रूरत नहीं।">Several charging networks in one search. No sign-in.</p>
+ <div role="status">
+  <div class="note warn" data-s="denied"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><p>We cannot use your location because access was refused. Type a place below, or <a href="browse.html">browse by state</a>. You can allow location again in your browser settings.</p></div>
+  <div class="note warn" data-s="noloc"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><p>We could not find your location. Type a place below, or <a href="browse.html">browse by state</a>.</p></div>
+  <div class="note warn" data-s="offline"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><div><p>You appear to be offline. Search needs a connection.</p><a class="btn" href="#default">Try again</a></div></div>
+ </div>
+ <button class="btn sign big" id="use" data-s="default gujarat two denied noloc suggest notfound placedown offline hindi"><svg class="ic" aria-hidden="true"><use href="#i-loc"/></svg><span data-hi="मेरी लोकेशन इस्तेमाल करें">Use my location</span></button>
+ <div data-s="locating"><button class="btn sign big" aria-disabled="true"><svg class="ic" aria-hidden="true"><use href="#i-loc"/></svg>Finding your location</button><p role="status">This can take up to 10 seconds. You can type a place instead.</p></div>
+ <form id="form" data-s="default gujarat two locating denied noloc suggest notfound offline hindi">
+  <label class="f" for="place" data-hi="या किसी जगह के पास खोजें">Or search near a place</label>
+  <div class="row"><input id="place" type="search" autocomplete="off" enterkeyhint="search" aria-describedby="placemsg"><button class="btn" data-hi="खोजें">Search</button></div>
+  <div id="placemsg" role="status">
+   <p class="small" data-s="suggest" style="margin:8px 0 0">3 places found</p>
+   <div class="note warn" data-s="notfound" style="margin-top:8px"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><p>We could not find that place in Test State. Check the spelling, or <a href="browse.html">browse by state</a>.</p></div>
+  </div>
+  <ul class="sug" data-s="suggest" aria-label="Matching places"><li><a href="results.html#place"><span>Test City</span></a></li><li><a href="results.html#place-nocover"><span>Test Town</span><span>Not yet covered</span></a></li><li><a href="results.html#place-outside-empty"><span>Test Village</span><span>Not yet covered</span></a></li></ul>
+ </form>
+ <div class="note warn" data-s="placedown" role="status"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><p>Place search is unavailable right now. You can still use your location or <a href="browse.html">browse by state</a>.</p></div>
+ <div class="lane" aria-hidden="true"></div>
+</div></section>
+<section class="cov"><div class="in">
+ <div data-s="default locating denied noloc suggest notfound placedown offline hindi">
+  <h2 data-hi="अभी Test State के कुछ हिस्सों में उपलब्ध">Now covering parts of Test State</h2>
+  <ul class="areas"><li><a href="results.html#city">Test City</a><span><svg class="ic" aria-hidden="true"><use href="#i-ok"/></svg><b data-hi="जाँचा गया">Verified</b></span></li>
+  <li><a href="results.html#hwy">Test Highway</a><span class="p"><svg class="ic" aria-hidden="true"><use href="#i-half"/></svg><b data-hi="आंशिक रूप से शामिल">Partly covered</b></span></li></ul>
+  <a href="browse.html#state" data-hi="Test State के सभी क्षेत्र देखें">See all areas in Test State</a>
+ </div>
+ <div data-s="gujarat">
+  <h2>Now covering parts of Gujarat</h2>
+  <ul class="areas"><li><a href="browse.html#gujarat">Ahmedabad and Gandhinagar</a><span>[Coverage status from the data]</span></li><li><a href="browse.html#gujarat">Ahmedabad to Karjan highway</a><span>[Coverage status from the data]</span></li></ul>
+  <a href="browse.html#gujarat">See all areas in Gujarat</a>
+ </div>
+ <div data-s="two">
+  <h2>Now covering parts of Test State and parts of Test State 2</h2>
+  <ul class="areas"><li><a href="results.html#city">Test City</a><span><svg class="ic" aria-hidden="true"><use href="#i-ok"/></svg><b>Verified</b></span></li><li><a href="results.html#hwy">Test Highway</a><span class="p"><svg class="ic" aria-hidden="true"><use href="#i-half"/></svg><b>Partly covered</b></span></li><li><a href="browse.html#two">Test City 2</a><span><svg class="ic" aria-hidden="true"><use href="#i-ok"/></svg><b>Verified</b></span></li></ul>
+  <p><a href="browse.html#state">See all areas in Test State</a></p><p><a href="browse.html#two">See all areas in Test State 2</a></p>
+ </div>
+</div></section>
+</main>
+<footer class="foot"><a href="about-data.html">About the data</a><a href="networks.html">Networks we cover</a><a href="browse.html">Browse by state</a><a href="privacy.html">Privacy</a></footer>
+<script>
+(() => {
+const sel = document.getElementById('state'), place = document.getElementById('place');
+let timer;
+function show(byUser) {
+ const s = sel.value; clearTimeout(timer);
+ document.querySelectorAll('[data-s]').forEach(e => { e.hidden = !e.dataset.s.split(' ').includes(s); });
+ document.documentElement.lang = s === 'hindi' ? 'hi' : 'en';
+ document.querySelectorAll('[data-hi]').forEach(e => { e.dataset.en = e.dataset.en || e.textContent; e.textContent = s === 'hindi' ? e.dataset.hi : e.dataset.en; });
+ if (!byUser) place.value = {suggest: 'Tes', notfound: 'Tst Cty'}[s] || '';
+ if ((s === 'denied' || s === 'noloc') && window.self === window.top) place.focus();
+}
+function load() { const h = location.hash.slice(1); if ([...sel.options].some(o => o.value === h)) sel.value = h; show(); }
+sel.onchange = () => { location.hash = sel.value; };
+addEventListener('hashchange', load);
+document.getElementById('use').onclick = () => { sel.value = 'locating'; show(); timer = setTimeout(() => { location.href = 'results.html#near'; }, 1200); };
+const match = () => { const v = place.value.trim().toLowerCase(); sel.value = v.length < 3 ? 'default' : v.startsWith('tes') ? 'suggest' : 'notfound'; show(true); };
+place.oninput = match;
+document.getElementById('form').onsubmit = e => { 
+ e.preventDefault(); match(); if (sel.value !== 'suggest') return;
+ // The results name the place the driver chose, so an incomplete name goes to the suggestions first
+ const links = [...document.querySelectorAll('.sug a')], hit = links.find(a => a.firstElementChild.textContent.toLowerCase() === place.value.trim().toLowerCase());
+ if (hit) location.href = hit.href; else links[0].focus();
+};
+if (location.search === '?clean') document.querySelector('.mock').hidden = true;
+load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 150'%3E%3Cpath d='M72 12 C39 12 15 36 15 67 C15 96 48 124 72 145 C96 124 129 96 129 67 C129 36 105 12 72 12Z' fill='%23B6F542'/%3E%3Cpath d='M79 29 L45 77 H69 L60 112 L101 60 H76 L79 29Z' fill='%23111827'/%3E%3C/svg%3E">
+<title>Browse by state - EVMarg mockup</title>
+<style>
+/* Inline copy of ../tokens.css */
+:root{color-scheme:light;--c-ink:#1B2429;--c-muted:#4E5B62;--c-page:#EEF1F0;--c-surface:#FFF;--c-line:#C9D0CE;--c-control:#6F7C83;--c-brand:#B6F542;--c-link:#0A4F8F;--c-link-soft:#E3EEF8;--c-warn:#6B4700;--c-warn-soft:#FFF3D1;--c-bad:#A3261B;--c-bad-soft:#FBE9E7;--c-focus:#0A4F8F;--font:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari","Kohinoor Devanagari","Nirmala UI",sans-serif;--t-s:.875rem;--t-m:1rem;--t-l:1.25rem;--t-xl:1.625rem;--lh:1.5;--s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:24px;--s-6:32px;--tap:48px;--r-m:8px;--w-text:720px}
+/* Shared parts */
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--c-page);color:var(--c-ink);font:400 var(--t-m)/var(--lh) var(--font);overflow-wrap:break-word}
+h1{font-size:var(--t-xl);line-height:1.25;margin:0 0 var(--s-3)}h2{font-size:var(--t-l);line-height:1.3;margin:var(--s-5) 0 var(--s-2)}p{margin:0 0 var(--s-2)}
+a{color:var(--c-link)}:focus-visible{outline:3px solid var(--c-focus);outline-offset:2px}
+.mock{background:var(--c-surface);border-bottom:2px dashed var(--c-control);padding:var(--s-2) var(--s-4);font-size:var(--t-s);display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center}
+.mock select{font:inherit;min-height:32px;max-width:100%}
+.skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;background:var(--c-surface);padding:var(--s-3);z-index:9}
+.top{background:var(--c-ink);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:0 var(--s-4);min-height:56px;column-gap:var(--s-4)}
+.top a{color:var(--c-surface);display:inline-flex;align-items:center;min-height:var(--tap)}.top a:focus-visible{outline-color:var(--c-brand);outline-offset:-3px}
+.logo{font-weight:800;font-size:var(--t-l);text-decoration:none;gap:6px}.logo b{font-weight:inherit;color:var(--c-brand)}.logo svg{flex:none}
+.wrap{max-width:var(--w-text);margin:0 auto;padding:var(--s-4)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tap);padding:var(--s-2) var(--s-4);border:2px solid var(--c-ink);border-radius:var(--r-m);background:var(--c-surface);color:var(--c-ink);font:700 var(--t-m)/1.3 var(--font);text-decoration:none}.btn.sign{background:var(--c-brand)}
+.note{display:flex;gap:var(--s-3);background:var(--c-bad-soft);border:1px solid var(--c-bad);border-radius:var(--r-m);padding:var(--s-3);margin:0 0 var(--s-3)}.note p{margin:0}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.muted{color:var(--c-muted)}
+.foot{padding:var(--s-4);border-top:1px solid var(--c-line);background:var(--c-surface);display:flex;flex-wrap:wrap;column-gap:var(--s-5)}.foot a{min-height:44px;display:inline-flex;align-items:center}
+.acts{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-3) 0}
+/* This screen */
+.rows{list-style:none;margin:0 0 var(--s-4);padding:0;display:grid;gap:var(--s-2)}
+.rows a{display:block;background:var(--c-surface);border:1px solid var(--c-line);border-radius:var(--r-m);padding:var(--s-3) var(--s-4);color:var(--c-ink);text-decoration:none}
+.rows a:hover{border-color:var(--c-link)}.rows b{display:block;font-size:var(--t-l);line-height:1.35;color:var(--c-link);text-decoration:underline}
+.rows .s{display:flex;gap:6px;align-items:center;margin-top:var(--s-1);font-weight:600}.rows .p{color:var(--c-warn)}.rows .n{color:var(--c-muted)}
+.back{display:inline-flex;align-items:center;min-height:44px}
+.sk{height:96px;border-radius:var(--r-m);background:var(--c-line);margin-bottom:var(--s-2);animation:p 1.4s ease-in-out infinite alternate}@keyframes p{to{opacity:.45}}
+@media(prefers-reduced-motion:reduce){.sk{animation:none}}
+</style>
+</head>
+<body>
+<svg hidden><defs>
+<symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="i-half" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 8H4.500M12 13H3.500M12 18H5.500"/></symbol>
+<symbol id="i-no" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray="3 4"/><path d="M8 12h8"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.500 20h19zM12 10v4M12 17v.5"/></symbol>
+</defs></svg>
+<div class="mock"><strong>Mockup. Test data, not real stations.</strong>
+<label>State <select id="state">
+<option value="states">Browse by state</option>
+<option value="two">Browse by state, two states</option>
+<option value="state">State page, Test State</option>
+<option value="gujarat">State page, Gujarat layout</option>
+<option value="loading">Loading</option>
+<option value="unknown">Unknown state in web address</option>
+<option value="error">Our server failed</option>
+</select></label></div>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="logo" href="home.html" aria-label="EVMarg"><svg viewBox="0 0 144 150" width="38.4" height="40" aria-hidden="true"><path d="M72 12 C39 12 15 36 15 67 C15 96 48 124 72 145 C96 124 129 96 129 67 C129 36 105 12 72 12Z" fill="#B6F542"/><path d="M79 29 L45 77 H69 L60 112 L101 60 H76 L79 29Z" fill="#111827"/></svg><span><b>EV</b>Marg</span></a><nav aria-label="Main"><a href="browse.html">Browse by state</a></nav></header>
+<main class="wrap" id="main" tabindex="-1">
+<div data-s="states two"><h1>Browse by state</h1>
+ <ul class="rows"><li><a href="#state"><b>Test State</b><span class="n">Parts of this state are covered</span></a></li><li data-s="two"><a href="#two"><b>Test State 2</b><span class="n">Parts of this state are covered</span></a></li></ul>
+ <p>Other states are not covered yet</p></div>
+<div data-s="state"><a class="back" href="#states">All states</a><h1>Chargers in Test State</h1>
+ <h2>Cities</h2><ul class="rows">
+ <li><a href="results.html#city"><b>Test City</b><span class="s"><svg class="ic" aria-hidden="true"><use href="#i-ok"/></svg>Verified on 15 December 2026</span><span class="n">5 stations, 2 networks</span></a></li>
+ <li><a href="results.html#town"><b>Test Town</b><span class="s"><svg class="ic" aria-hidden="true"><use href="#i-no"/></svg>Not yet covered</span></a></li></ul>
+ <h2>Highways</h2><ul class="rows"><li><a href="results.html#hwy"><b>Test Highway</b><span class="s p"><svg class="ic" aria-hidden="true"><use href="#i-half"/></svg>Partly covered</span><span class="n">1 station, 1 network</span></a></li></ul>
+ <h2>Everywhere else</h2><ul class="rows"><li><a href="results.html#rest"><b>Rest of Test State</b><span class="s"><svg class="ic" aria-hidden="true"><use href="#i-no"/></svg>Not yet covered</span></a></li></ul>
+ <p><a href="about-data.html#coverage">What these labels mean</a></p></div>
+<div data-s="gujarat"><a class="back" href="#states">All states</a><h1>Chargers in Gujarat</h1>
+ <p class="muted">Layout only. Values in brackets come from the data once stations are checked.</p>
+ <h2>Cities</h2><ul class="rows"><li><a href="#gujarat"><b>Ahmedabad and Gandhinagar</b><span class="s">[Coverage status] [Verified date]</span><span class="n">[number] stations, [number] networks</span></a></li></ul>
+ <h2>Highways</h2><ul class="rows"><li><a href="#gujarat"><b>Ahmedabad to Karjan highway</b><span class="s">[Coverage status] [Verified date]</span><span class="n">[number] stations, [number] networks</span></a></li></ul>
+ <h2>Everywhere else</h2><ul class="rows"><li><a href="#gujarat"><b>Rest of Gujarat</b><span class="s"><svg class="ic" aria-hidden="true"><use href="#i-no"/></svg>Not yet covered</span></a></li></ul>
+ <p><a href="about-data.html#coverage">What these labels mean</a></p></div>
+<div data-s="loading"><h1>Browse by state</h1><p role="status">Loading areas</p><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+<div data-s="unknown"><h1>Page not found</h1><p>We do not have a state at this web address. Check the address or choose a state from the list.</p><div class="acts"><a class="btn sign" href="#states">Browse by state</a><a class="btn" href="home.html">Search near a place</a></div></div>
+<div data-s="error"><h1>Browse by state</h1><div class="note" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><p>Something went wrong on our side, so we could not load the areas. Try again in a moment.</p></div><div class="acts"><a class="btn sign" href="#states">Try again</a><a class="btn" href="home.html">Search near a place</a></div></div>
+</main>
+<footer class="foot"><a href="about-data.html">About the data</a><a href="networks.html">Networks we cover</a><a href="browse.html">Browse by state</a><a href="privacy.html">Privacy</a></footer>
+<script>
+(() => {
+const sel = document.getElementById('state');
+const show = () => document.querySelectorAll('[data-s]').forEach(e => { e.hidden = !e.dataset.s.split(' ').includes(sel.value); });
+const load = () => { const h = location.hash.slice(1); if ([...sel.options].some(o => o.value === h)) { sel.value = h; scrollTo(0, 0); } show(); };
+sel.onchange = () => { location.hash = sel.value; };
+addEventListener('hashchange', load); load();
+})();
+</script>
+</body>
+</html>

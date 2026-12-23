@@ -1,0 +1,1029 @@
+openapi: 3.1.0
+info:
+  title: EVMarg API
+  version: 1.0.0
+  description: |
+    Frontend and backend are both built from this file. If something is missing or wrong, report it.
+    Do not work around it. IDs such as AC-17 refer to docs/requirements/requirements.md.
+
+    ## Rules for every endpoint
+
+    - **Base path** `/api/v1`, same origin as the website. JSON, UTF-8, camelCase names.
+    - **Auth**: none. Drivers do not sign in (Q-8), so every endpoint is public, reads only published
+      data and never says that hidden data exists. There is no HTTP endpoint for maintainers. Imports and
+      changes are commands on the server (architecture.md, section 6). A request to any admin-looking path
+      gets the ordinary 404 `route_not_found`.
+    - **Cookies**: none are set or read, so there is no CSRF token. No CORS headers are sent. Native apps
+      do not need them.
+    - **Coordinates and place names are sent only in a POST body**, never in a path, query or header,
+      so that they cannot reach a log (requirements section 7). The server never logs a body.
+    - **Null means "not recorded"**. The client shows the wording in AC-21, AC-24 or AC-52. Every property
+      listed as required is always present, even when null. The server never omits it or sends "".
+    - **Text is plain text.** Render it as text, never as HTML (BR-23). The server sends data and codes,
+      not sentences. All sentences live in the client's translation files (AC-44).
+    - **Dates** are `YYYY-MM-DD` in Asia/Kolkata. "Days since" is whole calendar days in Asia/Kolkata.
+    - **New fields and new enum values may be added** within v1. Clients ignore unknown fields. Each enum
+      that may grow says what to do with an unknown value.
+    - **Languages**: names come in one language at launch. No language parameter exists yet.
+
+    ## Order and size of lists
+
+    There is no server-side pagination. `POST /searches` returns every match at once, because the map must
+    hold them all (AC-9). The client shows 20 in the list and reveals 20 more from the same response on each
+    "Show more" (AC-12), so "Show more" makes no request and works offline. No list is ever cut short
+    silently. Each list below states its order. "A to Z" ignores case and uses English collation.
+
+    ## Rate limits
+
+    Per client address: IPv4 in full, IPv6 by its /64 prefix. Limits are separate from each other.
+
+    | Group | Limit |
+    |---|---|
+    | `POST /searches` | 60 in any 60 seconds. Request 61 gets 429, and further searches are refused for 60 seconds from that moment (FC-12). Refused requests do not extend the block |
+    | `POST /places/search` | 120 in any 60 seconds, same behaviour |
+    | `POST /events` | 120 in any 60 seconds, same behaviour. The client ignores the 429 |
+    | All GET together | 300 in any 60 seconds, same behaviour |
+
+    Invalid requests count too. A 429 always carries `Retry-After` in whole seconds.
+    The client waits 300 ms after the last filter change before it searches again, and cancels an older
+    search that is still running.
+
+    ## Errors
+
+    Every response of 400 or above, including those made by the web server in front of the API, has the
+    `Error` body. The client chooses its wording from `code`, never from `message`. `message` is English,
+    for developers, and never holds internal detail (FC-10). No answer, or an answer that is not JSON,
+    is treated as `service_unavailable`, or as offline when the browser reports no connection (FC-5).
+
+    ## Caching
+
+    GET responses send `Cache-Control: public, max-age=60`. With the server's own 60-second reload of areas,
+    a maintainer's change shows within 2 minutes (the limit is 5). POST and error responses send `no-store`.
+servers:
+  - url: /api/v1
+security: []
+tags:
+  - name: Site
+  - name: Search
+  - name: Stations
+  - name: Totals
+  - name: Operations
+
+paths:
+  /site:
+    get:
+      tags: [Site]
+      operationId: getSite
+      summary: Covered states and areas, contact address and map settings
+      description: |
+        Used by the home page (AC-99, AC-104), Browse by state (AC-93) and every page that shows the contact
+        address (AC-117). Load it once per visit. Until one area is covered, `states` is an empty array and
+        the client says "Other states are not covered yet" without a list.
+      responses:
+        '200':
+          description: OK
+          headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Site' }
+              example:
+                states:
+                  - slug: test-state
+                    name: Test State
+                    coveredAreas:
+                      - { slug: test-city, name: Test City, type: city, status: verified }
+                      - { slug: test-highway, name: Test Highway, type: highway, status: partly_covered }
+                contactEmail: contact@evmarg.example
+                map:
+                  tilesUrl: /tiles/region-20261222.pmtiles
+                  minZoom: 7
+                  maxZoom: 15
+                  bounds: [71.8, 21.4, 73.8, 23.9]
+                  credits:
+                    - { text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' }
+                    - { text: Protomaps, url: 'https://protomaps.com' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /states/{state}:
+    get:
+      tags: [Site]
+      operationId: getState
+      summary: One covered state with every area held for it
+      description: |
+        AC-94. The client groups areas under Cities and Highways and adds the last line "Rest of [State]"
+        itself, always as Not yet covered, linking to area `rest`.
+      parameters: [{ $ref: '#/components/parameters/State' }]
+      responses:
+        '200':
+          description: OK
+          headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StateDetail' }
+              example:
+                slug: test-state
+                name: Test State
+                areas:
+                  - { slug: test-city, name: Test City, type: city, status: verified, verifiedOn: '2026-12-15', stationCount: 5, networkCount: 2 }
+                  - { slug: test-town, name: Test Town, type: city, status: not_covered, verifiedOn: null, stationCount: null, networkCount: null }
+                  - { slug: test-highway, name: Test Highway, type: highway, status: partly_covered, verifiedOn: null, stationCount: 1, networkCount: 1 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404':
+          description: "`state_not_found`. No such state, or a state we hold that has no covered area."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: state_not_found, message: State not found., fields: [], requestId: 7f3a9c21 } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /filters:
+    get:
+      tags: [Search]
+      operationId: getFilters
+      summary: Choices for the filter panel
+      description: |
+        AC-48, AC-53, BR-3. Built from all visible stations, not from the current results. The choices for
+        minimum power (7, 22, 50, 100) and radius (5, 10, 25, 50) are fixed and are not returned.
+      responses:
+        '200':
+          description: OK
+          headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Filters' }
+              example:
+                networks:
+                  - { slug: n1, name: N1 }
+                  - { slug: n2, name: N2 }
+                  - { slug: n3, name: N3 }
+                hasUnknownNetwork: false
+                connectorTypes:
+                  - { code: CCS2, label: CCS2, vehicleGroup: car }
+                  - { code: LECCS, label: LECCS, vehicleGroup: light }
+                  - { code: TYPE_2, label: Type 2, vehicleGroup: car }
+                  - { code: OTHER, label: Other, vehicleGroup: unclear }
+                hasLightVehicleOnlyStations: true
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /searches:
+    post:
+      tags: [Search]
+      operationId: search
+      summary: Find stations near a point or place, or in an area
+      description: |
+        The only search endpoint. It serves Use my location, a chosen place, and browsing an area.
+        It stores nothing except daily totals (AC-36, AC-37).
+
+        **1. Which stations are candidates.** Visible stations (BR-5) that are
+        - `device` and `place`: at an unrounded haversine distance of `radiusKm` or less, Earth radius 6371 km,
+          from any area (AC-2, BR-1);
+        - `area`: in that area. No radius applies (AC-95).
+
+        **2. Coverage** is decided before filters and does not depend on `radiusKm` or filters.
+
+        | Condition, first match wins | `coverage.case` | Stations returned |
+        |---|---|---|
+        | `area`: slug `rest` | `rest_of_state` | None |
+        | `area`: status Not yet covered | `area_not_covered` | None |
+        | `area`: Partly covered | `partly_covered` | Yes |
+        | `area`: Verified | `none` | Yes |
+        | Point in a Verified area | `none` | Yes |
+        | Point in a Partly covered area | `partly_covered` | Yes |
+        | A visible station, ignoring filters, within 50 km | `outside_areas` | Yes, by radius |
+        | Point in a state with a covered area | `state_part_not_covered` | None |
+        | Otherwise | `state_not_covered` | None |
+
+        A point on a boundary is inside. In overlaps a covered city area wins, then a covered highway, then any other (BR-19).
+
+        **3. Filters.** Each candidate is handled once, in this order:
+        1. If `networks` is not empty and its network is not chosen, drop it.
+        2. Keep only connectors of a chosen type (all, if none is chosen). If none is left, drop it.
+        3. If `minPowerKw` is set and no kept connector has a known power at or above it: if a kept connector has
+           unknown power, mark the station "unknown power". Otherwise drop it. Type and power are therefore met by
+           the same connector (AC-15).
+        4. If it is light vehicle only and `includeLightVehicle` is false, count it in `omitted.lightVehicleOnly`.
+        5. Else, if it is Out of service and `hideOutOfService` is true, count it in `omitted.outOfService`.
+        6. Else, if marked "unknown power", count it in `omitted.unknownPower`.
+        7. Else, return it.
+
+        So a station is counted in at most one omitted number, as in the approved mockup.
+
+        **4. Order.** Unrounded distance, then name A to Z, then ID. Payment never affects it (BR-11).
+
+        **5. Totals.** With `intent: new` the server adds one to the day's totals. With `refine` it adds nothing.
+        Send `new` once for each press of Use my location, chosen place, or area opened, and `refine` for a changed
+        filter or radius, a reload, Try again after an answer was received, or going back.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SearchRequest' }
+            examples:
+              device:
+                value: { intent: new, origin: { kind: device, lat: 0.0, lon: 0.0 }, radiusKm: 10, filters: { connectorTypes: [], networks: [], minPowerKw: null, hideOutOfService: true, includeLightVehicle: false } }
+              place:
+                value: { intent: new, origin: { kind: place, placeId: test-village }, radiusKm: 25, filters: { connectorTypes: [], networks: [], minPowerKw: null, hideOutOfService: true, includeLightVehicle: false } }
+              area:
+                value: { intent: refine, origin: { kind: area, state: test-state, area: test-city }, radiusKm: null, filters: { connectorTypes: [CCS2], networks: [n1, unknown], minPowerKw: 50, hideOutOfService: true, includeLightVehicle: false } }
+      responses:
+        '200':
+          description: Results. No match and Not covered are also 200.
+          headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SearchResult' }
+              examples:
+                near:
+                  summary: Reference data, 5 km from latitude 0
+                  value:
+                    coverage: { case: none, state: { slug: test-state, name: Test State }, area: { slug: test-city, name: Test City, type: city, status: verified } }
+                    centre: null
+                    total: 2
+                    networkCount: 2
+                    omitted: { lightVehicleOnly: 1, outOfService: 0, unknownPower: 0 }
+                    stations:
+                      - id: T1
+                        name: Test station T1
+                        lat: 0.01
+                        lon: 0
+                        distanceKm: 1.1119492664455874
+                        network: { slug: n1, name: N1 }
+                        connectorTypes: [{ code: CCS2, label: CCS2 }, { code: TYPE_2, label: Type 2 }]
+                        maxPowerKw: 50
+                        status: operational
+                        vehicleFit: car
+                        road: null
+                        confirmation: { kind: in_person, on: '2026-12-13' }
+                        outOfDate: false
+                        uncheckedSource: null
+                        live: { state: none }
+                      - id: T2
+                        name: Test station T2
+                        lat: 0.04
+                        lon: 0
+                        distanceKm: 4.4477970657823496
+                        network: { slug: n2, name: N2 }
+                        connectorTypes: [{ code: TYPE_2, label: Type 2 }]
+                        maxPowerKw: 22
+                        status: operational
+                        vehicleFit: car
+                        road: null
+                        confirmation: { kind: in_person, on: '2026-06-06' }
+                        outOfDate: true
+                        uncheckedSource: null
+                        live: { state: none }
+                notCovered:
+                  summary: Case O9, place Test Town
+                  value:
+                    coverage: { case: state_part_not_covered, state: { slug: test-state, name: Test State }, area: null }
+                    centre: { lat: -1.0, lon: 0, label: Test Town }
+                    total: 0
+                    networkCount: 0
+                    omitted: { lightVehicleOnly: 0, outOfService: 0, unknownPower: 0 }
+                    stations: []
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404':
+          description: |
+            `state_not_found` or `area_not_found` for `area` (show "Page not found").
+            `place_not_found` for a place that was removed or is not in a covered state (show the FC-4 message).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: area_not_found, message: Area not found., fields: [], requestId: 7f3a9c21 } }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMedia' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /places/search:
+    post:
+      tags: [Search]
+      operationId: searchPlaces
+      summary: Up to 5 places in covered states that match typed text
+      description: |
+        AC-105. Our own place list, so no other company receives the text. Nothing is stored or logged.
+        Send after 3 or more characters, 250 ms after the last key press, and cancel an older request.
+        Matching ignores case, accents, spaces and hyphens. Order: exact name, name starts with the text, a
+        later word starts with it, alternative spelling, near match. Within each, larger places come first, then A to Z.
+        An empty array means no match (FC-4).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { type: string, minLength: 3, maxLength: 80, description: 'Trimmed first. Length is measured after trimming.' }
+            example: { text: tes }
+      responses:
+        '200':
+          description: OK
+          headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [places]
+                properties:
+                  places:
+                    type: array
+                    maxItems: 5
+                    items: { $ref: '#/components/schemas/Place' }
+              example:
+                places:
+                  - { id: test-town, name: Test Town, context: Test State, covered: false }
+                  - { id: test-village, name: Test Village, context: Test State, covered: false }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMedia' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503':
+          description: "`place_search_unavailable`. Location search and browsing may still work (FC-7)."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: place_search_unavailable, message: Place search is unavailable., fields: [], requestId: 7f3a9c21 } }
+
+  /stations/{stationId}:
+    get:
+      tags: [Stations]
+      operationId: getStation
+      summary: Station details
+      description: AC-20 to AC-24, AC-61, AC-64, AC-79, AC-106, AC-111, AC-115. Opening the page also sends a `station_opened` event.
+      parameters:
+        - name: stationId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9-]{1,20}$' }
+          description: Our station ID. Case is ignored. The response holds the stored form.
+      responses:
+        '200':
+          description: OK
+          headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StationDetail' }
+              example:
+                id: T1
+                name: Test station T1
+                lat: 0.01
+                lon: 0
+                address: 'Plot T1, Test Road, Test City 000000'
+                state: { slug: test-state, name: Test State }
+                area: { slug: test-city, name: Test City, type: city, status: verified }
+                road: null
+                network: { slug: n1, name: N1, phone: 1800 000 0001, website: 'https://n1.example' }
+                operator: null
+                connectors:
+                  - { code: CCS2, label: CCS2, powerKw: 50, quantity: 2 }
+                  - { code: TYPE_2, label: Type 2, powerKw: 7, quantity: 1 }
+                chargingPoints: 3
+                status: operational
+                vehicleFit: car
+                access: open
+                openingHours: null
+                price: null
+                findingNote: 'Basement 2, ask security'
+                confirmation: { kind: in_person, on: '2026-12-13' }
+                outOfDate: false
+                uncheckedSource: null
+                sources: [{ name: EVMarg station list, licenceName: null, licenceUrl: null, isOwnList: true, updatedOn: '2026-12-13' }]
+                live: { state: none }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404':
+          description: |
+            `station_not_listed`. The same answer for an ID that never existed and for one that is hidden, removed,
+            private, too old or in an area that is not covered (BR-5).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: station_not_listed, message: This station is not listed., fields: [], requestId: 7f3a9c21 } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /networks:
+    get:
+      tags: [Site]
+      operationId: getNetworks
+      summary: Networks we cover
+      description: |
+        AC-54. Counts follow BR-21: visible own-list stations that are not light vehicle only, including out of
+        service. Networks with a count of 0 and "Network not known" are left out.
+      responses:
+        '200':
+          description: OK
+          headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NetworksPage' }
+              example:
+                areas:
+                  - { state: { slug: test-state, name: Test State }, slug: test-city, name: Test City, type: city, status: verified }
+                  - { state: { slug: test-state, name: Test State }, slug: test-highway, name: Test Highway, type: highway, status: partly_covered }
+                networks:
+                  - slug: n1
+                    name: N1
+                    stationCount: 3
+                    hasLiveStatus: false
+                    byArea:
+                      - { state: test-state, area: test-city, stationCount: 2 }
+                      - { state: test-state, area: test-highway, stationCount: 1 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /about-data:
+    get:
+      tags: [Site]
+      operationId: getAboutData
+      summary: Sources, credits and the date the station list was last updated
+      description: AC-46. The explanations on the page are client text.
+      responses:
+        '200':
+          description: OK
+          headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AboutData' }
+              example:
+                listUpdatedOn: '2026-12-18'
+                placeListUrl: /data/places.csv
+                sources:
+                  - { name: EVMarg station list, use: stations, creditText: 'Our own checks, and details given by operators with permission to publish', url: null, licenceName: null, licenceUrl: null }
+                  - { name: Open Charge Map, use: leads, creditText: '[Wording to be confirmed]', url: 'https://openchargemap.org/', licenceName: CC BY 4.0, licenceUrl: 'https://creativecommons.org/licenses/by/4.0/' }
+                  - { name: OpenStreetMap, use: map_and_places, creditText: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', licenceName: ODbL 1.0, licenceUrl: 'https://opendatacommons.org/licenses/odbl/1-0/' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /events:
+    post:
+      tags: [Totals]
+      operationId: recordEvent
+      summary: Add one to a daily total
+      description: |
+        AC-36. Send `station_opened` once when a details page has loaded, and `directions_pressed` on each press.
+        Use `fetch` with `keepalive: true`, do not wait for the answer, and never show an error or delay Directions.
+        It carries no station, place or device information, by design (AC-37). Any other field is refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [type]
+              properties:
+                type: { type: string, enum: [station_opened, directions_pressed] }
+      responses:
+        '204':
+          description: Counted. No body.
+          headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMedia' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /health:
+    get:
+      tags: [Operations]
+      operationId: getHealth
+      summary: For monitoring. Checks that the API can read the database
+      description: Sends `Cache-Control no-store`. Gives no version or internal detail.
+      responses:
+        '200':
+          description: Working
+          content:
+            application/json:
+              schema: { type: object, required: [status], properties: { status: { type: string, const: ok } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+components:
+  parameters:
+    State:
+      name: state
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Slug' }
+  headers:
+    RequestId:
+      description: Random ID, also in our error log. It is not linked to a driver.
+      schema: { type: string }
+    RetryAfter:
+      description: Whole seconds to wait.
+      required: true
+      schema: { type: integer, minimum: 1, maximum: 60 }
+  responses:
+    BadRequest:
+      description: |
+        `invalid_request`: a value, field or JSON is not valid. `fields` names each one, or is empty when the JSON
+        could not be read. Unknown body fields and query parameters are refused.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: invalid_request, message: Some values are not valid., fields: [{ path: radiusKm, problem: 'must be 5, 10, 25 or 50' }], requestId: 7f3a9c21 } }
+    TooLarge:
+      description: "`body_too_large`. The body is over 8 KB."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: body_too_large, message: The request is too large., fields: [], requestId: 7f3a9c21 } }
+    UnsupportedMedia:
+      description: "`unsupported_media_type`. Send application/json."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: unsupported_media_type, message: Send application/json., fields: [], requestId: 7f3a9c21 } }
+    RateLimited:
+      description: "`rate_limited`. Keep earlier results on screen and say try again shortly (FC-12)."
+      headers: { Retry-After: { $ref: '#/components/headers/RetryAfter' } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: rate_limited, message: Too many requests. Try again shortly., fields: [], requestId: 7f3a9c21 } }
+    InternalError:
+      description: "`internal_error`. Our fault. No detail is given."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: internal_error, message: Something went wrong., fields: [], requestId: 7f3a9c21 } }
+    Unavailable:
+      description: "`service_unavailable`. The API or database is down or restarting. Show the same page as for `internal_error`."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: service_unavailable, message: The service is unavailable., fields: [], requestId: 7f3a9c21 } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, fields, requestId]
+          properties:
+            code:
+              type: string
+              description: |
+                Treat an unknown code by its HTTP status. `route_not_found` (404) and `method_not_allowed` (405, with
+                an `Allow` header) can come from any path that this file does not define.
+              enum: [invalid_request, state_not_found, area_not_found, place_not_found, station_not_listed, route_not_found, method_not_allowed, body_too_large, unsupported_media_type, rate_limited, internal_error, place_search_unavailable, service_unavailable]
+            message: { type: string }
+            fields:
+              type: array
+              items:
+                type: object
+                required: [path, problem]
+                properties:
+                  path: { type: string, examples: [origin.lat] }
+                  problem: { type: string, description: 'Never repeats the value that was sent.' }
+            requestId: { type: string }
+
+    Slug: { type: string, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', maxLength: 60 }
+    Date: { type: string, format: date }
+    Lat: { type: number, minimum: -90, maximum: 90 }
+    Lon: { type: number, minimum: -180, maximum: 180 }
+
+    AreaType: { type: string, enum: [city, highway] }
+    AreaStatus: { type: string, enum: [verified, partly_covered, not_covered] }
+    StationStatus:
+      type: string
+      description: BR-4, as of the last check. It is not live availability. Removed stations are never returned.
+      enum: [operational, out_of_service, unknown]
+    VehicleFit:
+      type: string
+      description: BR-15. `light_only` shows "Two- and three-wheelers only". `unclear` shows "May not suit cars. Check the connector".
+      enum: [car, light_only, unclear]
+    ConnectorCode:
+      type: string
+      description: |
+        Known at launch: CCS2, TYPE_2, CHADEMO, BHARAT_DC_001, BHARAT_AC_001, LECCS, TYPE_6, SOCKET_3_PIN, OTHER.
+        It is data, not a fixed list. Always show the `label` that comes with it.
+      pattern: '^[A-Z0-9_]{2,30}$'
+
+    StateRef:
+      type: object
+      required: [slug, name]
+      properties: { slug: { $ref: '#/components/schemas/Slug' }, name: { type: string } }
+    AreaRef:
+      type: object
+      required: [slug, name, type, status]
+      properties:
+        slug: { $ref: '#/components/schemas/Slug' }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/AreaType' }
+        status: { $ref: '#/components/schemas/AreaStatus' }
+    NetworkRef:
+      type: object
+      required: [slug, name]
+      properties: { slug: { $ref: '#/components/schemas/Slug' }, name: { type: string } }
+    Credit:
+      type: object
+      required: [text, url]
+      properties: { text: { type: string }, url: { type: string, format: uri } }
+
+    Site:
+      type: object
+      required: [states, contactEmail, map]
+      properties:
+        states:
+          type: array
+          description: States with at least one covered area, A to Z.
+          items:
+            type: object
+            required: [slug, name, coveredAreas]
+            properties:
+              slug: { $ref: '#/components/schemas/Slug' }
+              name: { type: string }
+              coveredAreas:
+                type: array
+                minItems: 1
+                description: City areas A to Z, then highways A to Z. Never holds `not_covered`.
+                items: { $ref: '#/components/schemas/AreaRef' }
+        contactEmail:
+          type: [string, 'null']
+          format: email
+          description: Null means not supplied. Show "[CONTACT EMAIL NOT YET SUPPLIED]" as text, not a link (AC-118).
+        map:
+          type: [object, 'null']
+          description: Null means the map is switched off, for example at a traffic limit. Show the FC-6 message. Do the same if the file cannot be loaded.
+          required: [tilesUrl, minZoom, maxZoom, bounds, credits]
+          properties:
+            tilesUrl: { type: string, description: 'PMTiles file on our own server, read with HTTP range requests.' }
+            minZoom: { type: integer }
+            maxZoom: { type: integer }
+            bounds:
+              type: array
+              description: West, south, east, north. The map cannot be moved outside it.
+              items: { type: number }
+              minItems: 4
+              maxItems: 4
+            credits:
+              type: array
+              minItems: 1
+              description: Always visible on the map, not behind a button (AC-45).
+              items: { $ref: '#/components/schemas/Credit' }
+
+    StateDetail:
+      type: object
+      required: [slug, name, areas]
+      properties:
+        slug: { $ref: '#/components/schemas/Slug' }
+        name: { type: string }
+        areas:
+          type: array
+          description: Every area held. City areas A to Z, then highways A to Z.
+          items:
+            type: object
+            required: [slug, name, type, status, verifiedOn, stationCount, networkCount]
+            properties:
+              slug: { $ref: '#/components/schemas/Slug' }
+              name: { type: string }
+              type: { $ref: '#/components/schemas/AreaType' }
+              status: { $ref: '#/components/schemas/AreaStatus' }
+              verifiedOn: { type: [string, 'null'], format: date, description: 'Set only when status is `verified`.' }
+              stationCount: { type: [integer, 'null'], minimum: 0, description: 'BR-21. Null when `not_covered`.' }
+              networkCount: { type: [integer, 'null'], minimum: 0, description: 'BR-21. Null when `not_covered`.' }
+
+    Filters:
+      type: object
+      required: [networks, hasUnknownNetwork, connectorTypes, hasLightVehicleOnlyStations]
+      properties:
+        networks: { type: array, description: A to Z., items: { $ref: '#/components/schemas/NetworkRef' } }
+        hasUnknownNetwork: { type: boolean, description: 'If true, add "Network not known" last. Its filter value is `unknown`.' }
+        connectorTypes:
+          type: array
+          description: A to Z by label, with OTHER last.
+          items:
+            type: object
+            required: [code, label, vehicleGroup]
+            properties:
+              code: { $ref: '#/components/schemas/ConnectorCode' }
+              label: { type: string }
+              vehicleGroup: { type: string, enum: [car, light, unclear] }
+        hasLightVehicleOnlyStations: { type: boolean, description: 'If false, do not show the two- and three-wheeler switch (AC-48).' }
+
+    SearchRequest:
+      type: object
+      additionalProperties: false
+      required: [intent, origin, radiusKm, filters]
+      properties:
+        intent: { type: string, enum: [new, refine] }
+        origin:
+          oneOf:
+            - $ref: '#/components/schemas/DeviceOrigin'
+            - $ref: '#/components/schemas/PlaceOrigin'
+            - $ref: '#/components/schemas/AreaOrigin'
+          discriminator:
+            propertyName: kind
+            mapping:
+              device: '#/components/schemas/DeviceOrigin'
+              place: '#/components/schemas/PlaceOrigin'
+              area: '#/components/schemas/AreaOrigin'
+        radiusKm:
+          type: [integer, 'null']
+          enum: [5, 10, 25, 50, null]
+          description: Required number for `device` and `place`. Must be null for `area`. Anything else is 400.
+        filters: { $ref: '#/components/schemas/SearchFilters' }
+    DeviceOrigin:
+      type: object
+      additionalProperties: false
+      required: [kind, lat, lon]
+      properties:
+        kind: { const: device }
+        lat: { $ref: '#/components/schemas/Lat' }
+        lon: { $ref: '#/components/schemas/Lon' }
+    PlaceOrigin:
+      type: object
+      additionalProperties: false
+      required: [kind, placeId]
+      properties:
+        kind: { const: place }
+        placeId: { $ref: '#/components/schemas/PlaceId' }
+    AreaOrigin:
+      type: object
+      additionalProperties: false
+      required: [kind, state, area]
+      properties:
+        kind: { const: area }
+        state: { $ref: '#/components/schemas/Slug' }
+        area: { $ref: '#/components/schemas/Slug', description: 'An area slug, or `rest` for "Rest of [State]". No real area may use `rest`.' }
+    SearchFilters:
+      type: object
+      additionalProperties: false
+      required: [connectorTypes, networks, minPowerKw, hideOutOfService, includeLightVehicle]
+      description: |
+        First setting: both arrays empty, `minPowerKw` null, `hideOutOfService` true, `includeLightVehicle` false.
+        A well-formed code or slug that we no longer hold is not an error. It matches nothing.
+      properties:
+        connectorTypes: { type: array, maxItems: 30, uniqueItems: true, items: { $ref: '#/components/schemas/ConnectorCode' }, description: 'Empty means any.' }
+        networks: { type: array, maxItems: 100, uniqueItems: true, items: { $ref: '#/components/schemas/Slug' }, description: 'Empty means all. `unknown` means "Network not known". No real network may use that slug.' }
+        minPowerKw: { type: [integer, 'null'], enum: [7, 22, 50, 100, null] }
+        hideOutOfService: { type: boolean }
+        includeLightVehicle: { type: boolean }
+
+    SearchResult:
+      type: object
+      required: [coverage, centre, total, networkCount, omitted, stations]
+      properties:
+        coverage:
+          type: object
+          required: [case, state, area]
+          properties:
+            case:
+              type: string
+              description: |
+                | Value | Message |
+                |---|---|
+                | `none` | None (AC-100) |
+                | `partly_covered` | AC-96, with `area.name` |
+                | `outside_areas` | AC-101 |
+                | `state_part_not_covered` | AC-102, with `state.name`. Button to that state's page |
+                | `state_not_covered` | AC-103, naming every state in `GET /site`. Button to the state's page, or to Browse by state if there are several (AC-104) |
+                | `area_not_covered` | AC-97, with `area.name`. Covered areas come from `GET /site` |
+                | `rest_of_state` | AC-97, "the rest of [State]" |
+
+                The client chooses the "You are" or "[Place]" form from the origin it sent (AC-119).
+              enum: [none, partly_covered, outside_areas, state_part_not_covered, state_not_covered, area_not_covered, rest_of_state]
+            state:
+              description: The state of the point or area. Null for `state_not_covered`, and for `outside_areas` when the point is outside every covered state.
+              anyOf: [{ $ref: '#/components/schemas/StateRef' }, { type: 'null' }]
+            area:
+              description: Set for `none`, `partly_covered` and `area_not_covered`. Null otherwise.
+              anyOf: [{ $ref: '#/components/schemas/AreaRef' }, { type: 'null' }]
+        centre:
+          description: |
+            Where distance is measured from. For `place`, the place and its name. For `area`, the reference point and its
+            name, as in "from City centre". Null for `device`, whose position is never sent back, and for `rest`.
+          anyOf:
+            - type: object
+              required: [lat, lon, label]
+              properties: { lat: { $ref: '#/components/schemas/Lat' }, lon: { $ref: '#/components/schemas/Lon' }, label: { type: string } }
+            - type: 'null'
+        total: { type: integer, minimum: 0, description: 'Always equals the length of `stations`.' }
+        networkCount: { type: integer, minimum: 0, description: 'Different networks in `stations`, without "Network not known".' }
+        omitted:
+          type: object
+          description: Show each only when it is above 0 (AC-17, AC-47).
+          required: [lightVehicleOnly, outOfService, unknownPower]
+          properties:
+            lightVehicleOnly: { type: integer, minimum: 0 }
+            outOfService: { type: integer, minimum: 0 }
+            unknownPower: { type: integer, minimum: 0 }
+        stations: { type: array, description: "Every match, in order. No upper limit.", items: { $ref: '#/components/schemas/StationSummary' } }
+
+    Road:
+      type: object
+      description: AC-106. Always set for a station in a highway stretch.
+      required: [name, direction, towards]
+      properties:
+        name: { type: string, examples: [NH-48] }
+        direction: { type: string, enum: [towards, both, unknown] }
+        towards: { type: [string, 'null'], description: 'Set only for `towards`. Shown as "towards [place] only".' }
+    Confirmation:
+      type: object
+      required: [kind, 'on']
+      properties:
+        kind:
+          type: string
+          description: "`in_person`: Checked in person on [date]. `operator`: Confirmed by the operator on [date]. `source`: an unchecked record, date given by its source."
+          enum: [in_person, operator, source]
+        'on': { type: [string, 'null'], format: date, description: 'Null only for `source`: "Date last confirmed: not known" (AC-24).' }
+    UncheckedSource:
+      type: object
+      description: AC-111. "Not checked by EVMarg. Reported by [name]". Null for every station at launch.
+      required: [name, licenceName, licenceUrl]
+      properties:
+        name: { type: string }
+        licenceName: { type: string }
+        licenceUrl: { type: string, format: uri }
+    Live:
+      type: object
+      description: |
+        Live availability. The launch server always sends `{state: none}`, and the launch client shows the AC-64 wording
+        for any value it does not know. The [Feed] release may add `current` and `stale` with more fields.
+      required: [state]
+      properties: { state: { type: string, examples: [none] } }
+
+    StationSummary:
+      type: object
+      description: Everything the list card and the map pop-up show.
+      required: [id, name, lat, lon, distanceKm, network, connectorTypes, maxPowerKw, status, vehicleFit, road, confirmation, outOfDate, uncheckedSource, live]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        lat: { $ref: '#/components/schemas/Lat' }
+        lon: { $ref: '#/components/schemas/Lon' }
+        distanceKm: { type: number, minimum: 0, description: 'Not rounded. The client shows one decimal place (BR-1).' }
+        network:
+          description: Null means "Network not known" (AC-52).
+          anyOf: [{ $ref: '#/components/schemas/NetworkRef' }, { type: 'null' }]
+        connectorTypes:
+          type: array
+          minItems: 1
+          description: Each type once, highest known power first, then by label.
+          items:
+            type: object
+            required: [code, label]
+            properties: { code: { $ref: '#/components/schemas/ConnectorCode' }, label: { type: string } }
+        maxPowerKw: { type: [number, 'null'], description: 'Of all the station''s connectors, not only those that match the filters (BR-2). Null when none is known.' }
+        status: { $ref: '#/components/schemas/StationStatus' }
+        vehicleFit: { $ref: '#/components/schemas/VehicleFit' }
+        road:
+          anyOf: [{ $ref: '#/components/schemas/Road' }, { type: 'null' }]
+        confirmation: { $ref: '#/components/schemas/Confirmation' }
+        outOfDate: { type: boolean, description: 'True when the date is null or more than 180 days ago (AC-23, AC-24).' }
+        uncheckedSource:
+          anyOf: [{ $ref: '#/components/schemas/UncheckedSource' }, { type: 'null' }]
+        live: { $ref: '#/components/schemas/Live' }
+
+    StationDetail:
+      type: object
+      required: [id, name, lat, lon, address, state, area, road, network, operator, connectors, chargingPoints, status, vehicleFit, access, openingHours, price, findingNote, confirmation, outOfDate, uncheckedSource, sources, live]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        lat: { $ref: '#/components/schemas/Lat' }
+        lon: { $ref: '#/components/schemas/Lon' }
+        address: { type: [string, 'null'], description: 'One line, with the PIN code.' }
+        state: { $ref: '#/components/schemas/StateRef' }
+        area: { $ref: '#/components/schemas/AreaRef' }
+        road:
+          anyOf: [{ $ref: '#/components/schemas/Road' }, { type: 'null' }]
+        network:
+          description: Null means "Network not known". The AC-64 wording follows from null, and from whether `phone` or `website` is set.
+          anyOf:
+            - type: object
+              required: [slug, name, phone, website]
+              properties:
+                slug: { $ref: '#/components/schemas/Slug' }
+                name: { type: string }
+                phone: { type: [string, 'null'], description: 'As printed. Remove everything but digits and a leading + for the `tel` link.' }
+                website: { type: [string, 'null'], format: uri, description: 'Always http or https. Show it without the scheme.' }
+            - type: 'null'
+        operator: { type: [string, 'null'], description: 'Null when not recorded or the same as the network. Then show nothing.' }
+        connectors:
+          type: array
+          minItems: 1
+          description: Highest known power first, then by label. The same type can appear twice with different powers.
+          items:
+            type: object
+            required: [code, label, powerKw, quantity]
+            properties:
+              code: { $ref: '#/components/schemas/ConnectorCode' }
+              label: { type: string }
+              powerKw: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
+              quantity: { type: [integer, 'null'], minimum: 1 }
+        chargingPoints: { type: [integer, 'null'], minimum: 1, description: 'Not shown at launch. The approved design leaves it out.' }
+        status: { $ref: '#/components/schemas/StationStatus' }
+        vehicleFit: { $ref: '#/components/schemas/VehicleFit' }
+        access: { type: [string, 'null'], enum: [open, customers_only, paid_entry, null] }
+        openingHours: { type: [string, 'null'] }
+        price:
+          anyOf:
+            - type: object
+              required: [text, seenOn]
+              properties: { text: { type: string }, seenOn: { $ref: '#/components/schemas/Date' } }
+            - type: 'null'
+        findingNote: { type: [string, 'null'], maxLength: 120, description: 'English plain text. Null means show no heading (AC-115).' }
+        confirmation: { $ref: '#/components/schemas/Confirmation' }
+        outOfDate: { type: boolean }
+        uncheckedSource:
+          anyOf: [{ $ref: '#/components/schemas/UncheckedSource' }, { type: 'null' }]
+        sources:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [name, licenceName, licenceUrl, isOwnList, updatedOn]
+            properties:
+              name: { type: string }
+              licenceName: { type: [string, 'null'] }
+              licenceUrl: { type: [string, 'null'], format: uri }
+              isOwnList: { type: boolean }
+              updatedOn: { type: [string, 'null'], format: date }
+        live: { $ref: '#/components/schemas/Live' }
+
+    PlaceId: { type: string, pattern: '^[a-z0-9-]{1,60}$', description: 'Opaque. May change when the place list is refreshed.' }
+    Place:
+      type: object
+      required: [id, name, context, covered]
+      properties:
+        id: { $ref: '#/components/schemas/PlaceId' }
+        name: { type: string, description: 'The [Place] in headings and messages (AC-119).' }
+        context: { type: string, description: 'District or state. Show it when two suggestions have the same name.' }
+        covered: { type: boolean, description: 'False shows "Not yet covered" (AC-105). True in a Verified or Partly covered area.' }
+
+    NetworksPage:
+      type: object
+      required: [areas, networks]
+      properties:
+        areas:
+          type: array
+          description: Covered areas. By state A to Z, then city areas A to Z, then highways A to Z.
+          items:
+            allOf:
+              - $ref: '#/components/schemas/AreaRef'
+              - type: object
+                required: [state]
+                properties: { state: { $ref: '#/components/schemas/StateRef' } }
+        networks:
+          type: array
+          description: A to Z.
+          items:
+            type: object
+            required: [slug, name, stationCount, hasLiveStatus, byArea]
+            properties:
+              slug: { $ref: '#/components/schemas/Slug' }
+              name: { type: string }
+              stationCount: { type: integer, minimum: 1 }
+              hasLiveStatus: { type: boolean, description: 'Always false at launch.' }
+              byArea:
+                type: array
+                description: Only areas with a count above 0. For a covered area that is missing here, show "None listed".
+                items:
+                  type: object
+                  required: [state, area, stationCount]
+                  properties:
+                    state: { $ref: '#/components/schemas/Slug' }
+                    area: { $ref: '#/components/schemas/Slug' }
+                    stationCount: { type: integer, minimum: 1 }
+
+    AboutData:
+      type: object
+      required: [listUpdatedOn, placeListUrl, sources]
+      properties:
+        listUpdatedOn: { type: [string, 'null'], format: date, description: 'Date of the last applied import of our own list. Null before the first.' }
+        placeListUrl: { type: string, description: 'Public download of our place list under ODbL. Link to it beside the OpenStreetMap credit.' }
+        sources:
+          type: array
+          description: Our own list first, then the others A to Z.
+          items:
+            type: object
+            required: [name, use, creditText, url, licenceName, licenceUrl]
+            properties:
+              name: { type: string }
+              use: { type: string, enum: [stations, leads, map_and_places], description: "`leads`: hints for visits, not shown to drivers." }
+              creditText: { type: string }
+              url: { type: [string, 'null'], format: uri }
+              licenceName: { type: [string, 'null'] }
+              licenceUrl: { type: [string, 'null'], format: uri }

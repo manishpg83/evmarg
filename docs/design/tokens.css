@@ -1,0 +1,73 @@
+/* EVMarg design tokens. Source of truth for the product.
+   Mockups carry an inline copy so that each opens on its own. If they differ, this file wins.
+   Contrast ratios were calculated from the WCAG formula, not scanned. Confirm with a scan (AC-42). */
+
+:root {
+  color-scheme: light;
+
+  /* Colour */
+
+  /* Brand lime, chosen by the client.
+     USE IT FOR: the logo, the main action button, the focus ring and the dashed line on ink.
+     NEVER FOR: station status, coverage status, distance or map markers, and never use the logo's
+     pin as a marker. It is close to green,
+     and green next to a charger reads as "free now". It must not change with a station's status.
+     The palette has no other green, and none may be added.
+     Contrast: ink on it 12.1:1. On ink 12.1:1. On white only 1.3:1, on page 1.1:1.
+     So never use it for text, icons or thin lines on a light background, and always give a lime
+     control a 2px ink border there. */
+  --c-brand: #B6F542;
+  --c-brand-hover: #C9FA70; /* ink on it is 13.1:1 */
+
+  /* The logo's own dark colour, #111827, belongs to the artwork in brand/. Do not use it elsewhere. */
+  --c-ink: #1B2429;        /* text, borders, header, phone icon background. 15.8:1 on surface, 13.9:1 on page */
+  --c-muted: #4E5B62;      /* secondary text. 7.0:1 on surface, 6.2:1 on page */
+  --c-page: #EEF1F0;       /* page background */
+  --c-surface: #FFFFFF;    /* cards, header text */
+  --c-line: #C9D0CE;       /* decorative dividers only, never the sole edge of a control */
+  --c-control: #6F7C83;    /* input borders. 4.3:1 on surface */
+  --c-link: #0A4F8F;       /* links, selected state, selected marker. 8.3:1 on surface, 7.3:1 on page, 7.1:1 on link-soft */
+  --c-link-soft: #E3EEF8;  /* information background */
+  --c-warn: #6B4700;       /* warning text and icon. 7.5:1 on warn-soft */
+  --c-warn-soft: #FFF3D1;
+  --c-bad: #A3261B;        /* out of service, errors. 6.3:1 on bad-soft */
+  --c-bad-soft: #FBE9E7;
+  --c-focus: #0A4F8F;      /* focus ring. On ink use --c-brand */
+
+  /* Type. System fonts only: nothing to download on a slow connection (AC-39),
+     and each platform's own Devanagari font is named (AC-70). */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari",
+          "Kohinoor Devanagari", "Nirmala UI", sans-serif;
+  --t-s: 0.875rem;   /* smallest size allowed */
+  --t-m: 1rem;       /* body and all inputs, so that iOS does not zoom */
+  --t-l: 1.25rem;
+  --t-xl: 1.625rem;
+  --t-2xl: 2.125rem; /* home heading on desktop */
+  --lh: 1.5;
+  --lh-devanagari: 1.7;
+
+  /* Spacing */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --tap: 48px;       /* minimum height of a main control */
+
+  /* Radius */
+  --r-s: 4px;
+  --r-m: 8px;
+  --r-stone: 28px 28px 4px 4px; /* distance milestone only */
+
+  /* Shadow: only for things that float above the page */
+  --sh-1: 0 1px 3px rgb(27 36 41 / 0.25);
+  --sh-2: 0 6px 24px rgb(27 36 41 / 0.30);
+
+  /* Layout. Media queries cannot read variables: use 960px for the desktop breakpoint. */
+  --w-text: 720px;
+  --w-list: 440px;
+}
+
+:lang(hi) { --lh: var(--lh-devanagari); line-height: var(--lh-devanagari); }

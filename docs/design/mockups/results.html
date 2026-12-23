@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 150'%3E%3Cpath d='M72 12 C39 12 15 36 15 67 C15 96 48 124 72 145 C96 124 129 96 129 67 C129 36 105 12 72 12Z' fill='%23B6F542'/%3E%3Cpath d='M79 29 L45 77 H69 L60 112 L101 60 H76 L79 29Z' fill='%23111827'/%3E%3C/svg%3E">
+<title>Results - EVMarg mockup</title>
+<style>
+/* Inline copy of ../tokens.css */
+:root{color-scheme:light;--c-ink:#1B2429;--c-muted:#4E5B62;--c-page:#EEF1F0;--c-surface:#FFF;--c-line:#C9D0CE;--c-control:#6F7C83;--c-brand:#B6F542;--c-brand-hover:#C9FA70;--c-link:#0A4F8F;--c-link-soft:#E3EEF8;--c-warn:#6B4700;--c-warn-soft:#FFF3D1;--c-bad:#A3261B;--c-bad-soft:#FBE9E7;--c-focus:#0A4F8F;--font:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari","Kohinoor Devanagari","Nirmala UI",sans-serif;--t-s:.875rem;--t-m:1rem;--t-l:1.25rem;--t-xl:1.625rem;--lh:1.5;--s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:24px;--s-6:32px;--tap:48px;--r-s:4px;--r-m:8px;--r-stone:28px 28px 4px 4px;--sh-1:0 1px 3px rgb(27 36 41/.25);--sh-2:0 6px 24px rgb(27 36 41/.3);--w-list:440px}
+/* Shared parts */
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--c-page);color:var(--c-ink);font:400 var(--t-m)/var(--lh) var(--font);overflow-wrap:break-word}
+h1{font-size:var(--t-xl);line-height:1.25;margin:0 0 var(--s-2)}h2{font-size:var(--t-l);line-height:1.3;margin:0 0 var(--s-2)}h3{font-size:var(--t-m);margin:0}p{margin:0 0 var(--s-2)}
+a{color:var(--c-link)}:focus-visible{outline:3px solid var(--c-focus);outline-offset:2px}
+.mock{background:var(--c-surface);border-bottom:2px dashed var(--c-control);padding:var(--s-2) var(--s-4);font-size:var(--t-s);display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center}
+.mock select{font:inherit;min-height:32px;max-width:100%}
+.skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;background:var(--c-surface);padding:var(--s-3);z-index:9}
+.top{background:var(--c-ink);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:0 var(--s-4);min-height:56px;column-gap:var(--s-4)}
+.top a{color:var(--c-surface);display:inline-flex;align-items:center;min-height:var(--tap)}.top a:focus-visible{outline-color:var(--c-brand);outline-offset:-3px}
+.logo{font-weight:800;font-size:var(--t-l);text-decoration:none;gap:6px}.logo b{font-weight:inherit;color:var(--c-brand)}.logo svg{flex:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s-2);min-height:var(--tap);padding:var(--s-2) var(--s-4);border:2px solid var(--c-ink);border-radius:var(--r-m);background:var(--c-surface);color:var(--c-ink);font:700 var(--t-m)/1.3 var(--font);text-decoration:none;cursor:pointer}
+.btn:hover{background:var(--c-link-soft)}.btn.sign{background:var(--c-brand)}.btn.sign:hover{background:var(--c-brand-hover)}
+.note{display:flex;gap:var(--s-3);background:var(--c-link-soft);border:1px solid var(--c-link);border-radius:var(--r-m);padding:var(--s-3);margin:0 0 var(--s-3)}
+.note.warn{background:var(--c-warn-soft);border-color:var(--c-warn)}.note.bad{background:var(--c-bad-soft);border-color:var(--c-bad)}.note p:last-child{margin:0}.note .btn{margin-top:var(--s-2)}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.note .ic{margin-top:2px}
+.muted{color:var(--c-muted)}.small{font-size:var(--t-s)}
+.foot{padding:var(--s-4);border-top:1px solid var(--c-line);background:var(--c-surface);display:flex;flex-wrap:wrap;column-gap:var(--s-5)}.foot a{min-height:44px;display:inline-flex;align-items:center}
+/* This screen */
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pane{padding:var(--s-3) var(--s-4) var(--s-4)}
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 var(--s-3);align-items:center;margin-bottom:var(--s-1)}
+.head h1{font-size:var(--t-l);margin:0}
+.head a{min-height:44px;display:inline-flex;align-items:center}
+#msgs .note{font-size:var(--t-s);gap:var(--s-2);padding:var(--s-2) var(--s-3);margin-bottom:var(--s-2)}#msgs .btn{min-height:44px;margin-top:0}
+/* Row 1: radius, network, connector. Each shows its name above its current value */
+.ctl{display:flex;gap:var(--s-2);margin-bottom:var(--s-2)}.ctl>*{flex:1 1 0;min-width:0}
+.pick{position:relative;min-height:var(--tap);border:2px solid var(--c-ink);border-radius:var(--r-m);background:var(--c-surface);color:var(--c-ink);font:700 var(--t-s)/1.2 var(--font);padding:var(--s-1) var(--s-2);text-align:left;cursor:pointer}
+.pick:hover{background:var(--c-link-soft)}.pick small{display:block;font-size:var(--t-s);font-weight:400}
+.pick.sel{padding:0}.sel small{position:absolute;left:8px;top:4px;pointer-events:none}
+.sel select{appearance:none;-webkit-appearance:none;display:block;width:100%;min-height:44px;border:0;border-radius:var(--r-s);background:none;color:inherit;font:700 var(--t-m)/1.2 var(--font);padding:1.2em 20px 4px 8px;cursor:pointer}
+.sel::after{content:"";position:absolute;right:10px;bottom:14px;width:8px;height:8px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg);pointer-events:none}
+.on{background:var(--c-link-soft);border-color:var(--c-link);color:var(--c-link)}
+/* Row 2: List or Map, and every filter */
+.bar{display:flex;gap:var(--s-2);margin-bottom:var(--s-2)}
+.allf{flex:2 1 0;min-width:0;min-height:44px;font-size:var(--t-s);line-height:1.2;padding:var(--s-1) var(--s-2)}
+.view{flex:3 1 0;display:grid;grid-template-columns:1fr 1fr}
+#sum{margin-bottom:var(--s-2)}#sum p{margin:0}
+.info{font-size:var(--t-s);padding:var(--s-1) 0}.info p:last-child{margin:0}
+.under{display:none;font-size:var(--t-s);padding:var(--s-3) var(--s-4)}
+.view .btn{border-radius:0;min-height:44px;padding:var(--s-1) var(--s-2)}.view .btn:first-child{border-radius:var(--r-m) 0 0 var(--r-m)}.view .btn:last-child{border-radius:0 var(--r-m) var(--r-m) 0;border-left:0}
+.view [aria-pressed=true]{background:var(--c-ink);color:var(--c-surface)}.view [aria-pressed=true]::before{content:"\2713"}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-3)}
+.card{background:var(--c-surface);border:1px solid var(--c-line);border-radius:var(--r-m);padding:var(--s-3);display:grid;grid-template-columns:72px minmax(0,1fr);gap:var(--s-3)}
+.card p{margin:0 0 var(--s-1)}
+.stone{border:2px solid var(--c-ink);border-radius:var(--r-stone);overflow:hidden;text-align:center;font-weight:800;font-size:var(--t-l);line-height:1.15;padding-bottom:var(--s-2);align-self:start;font-variant-numeric:tabular-nums}
+/* Neutral cap on purpose: a lime one beside a station could pass for a "free" light */
+.stone::before{content:"";display:block;height:14px;background:var(--c-ink);margin-bottom:var(--s-2)}
+.stone small{display:block;font-size:var(--t-s);font-weight:600}
+.card h3 a{font-size:1.0625rem;display:inline-block;padding:2px 0}
+.line{display:flex;gap:6px;align-items:flex-start;font-size:var(--t-s)}.line .ic{width:18px;height:18px;margin-top:1px}
+.line.w{color:var(--c-warn)}.line.b{color:var(--c-bad)}
+.card .btn{width:100%;margin-top:var(--s-2)}
+.more{width:100%;margin-top:var(--s-3)}
+.sk{height:148px;border-radius:var(--r-m);background:var(--c-line);animation:p 1.4s ease-in-out infinite alternate}@keyframes p{to{opacity:.45}}
+@media(prefers-reduced-motion:reduce){.sk{animation:none}}
+.acts{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-3) 0}
+.map{position:relative;height:65vh;min-height:420px;background:#E2E7E5;overflow:hidden}
+.map>svg{position:absolute;inset:0;width:100%;height:100%}
+.mk{position:absolute;left:50%;transform:translate(-50%,-100%);background:var(--c-surface);border:2px solid var(--c-ink);border-radius:var(--r-m);min-height:40px;padding:2px 10px;font:700 var(--t-s)/1.2 var(--font);color:var(--c-ink);cursor:pointer;box-shadow:var(--sh-1);max-width:180px}
+.mk span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mk::after{content:"";position:absolute;left:50%;bottom:-7px;width:10px;height:10px;background:inherit;border:solid var(--c-ink);border-width:0 2px 2px 0;transform:translateX(-50%) rotate(45deg)}
+.mk.grp{background:var(--c-ink);color:var(--c-surface)}.mk[aria-expanded=true]{background:var(--c-link);color:var(--c-surface);box-shadow:0 0 0 3px var(--c-surface),0 0 0 5px var(--c-ink)}
+.here{position:absolute;left:50%;width:20px;height:20px;margin:-10px;border-radius:50%;background:var(--c-link);border:4px solid var(--c-surface);box-shadow:0 0 0 2px var(--c-link)}
+.lbl{position:absolute;left:8px;top:8px;background:var(--c-surface);border:1px dashed var(--c-ink);padding:2px 8px;font-size:var(--t-s);max-width:70%}
+.credit{position:absolute;right:0;bottom:0;background:var(--c-surface);padding:2px 8px;font-size:var(--t-s)}
+.pop{position:absolute;left:8px;right:8px;bottom:36px;max-width:360px;max-height:70%;overflow:auto;background:var(--c-surface);border:2px solid var(--c-ink);border-radius:var(--r-m);padding:var(--s-3);box-shadow:var(--sh-2)}
+.pop .x{float:right;min-width:44px;min-height:44px;padding:0}.pop section+section{border-top:1px solid var(--c-line);margin-top:var(--s-2);padding-top:var(--s-2)}.pop p{margin:0 0 var(--s-1)}
+dialog{border:2px solid var(--c-ink);border-radius:var(--r-m);padding:0;color:var(--c-ink);width:min(480px,calc(100vw - 16px));max-width:none;max-height:calc(100dvh - 16px);box-shadow:var(--sh-2)}
+dialog::backdrop{background:rgb(27 36 41/.55)}
+.dh,.df{position:sticky;background:var(--c-surface);padding:var(--s-3) var(--s-4);display:flex;flex-wrap:wrap;gap:var(--s-2);justify-content:space-between;align-items:center;z-index:1}
+.dh{top:0;border-bottom:1px solid var(--c-line)}.dh h2{margin:0}.df{bottom:0;border-top:1px solid var(--c-line)}.df .btn{flex:1 1 140px}
+fieldset{border:0;margin:0;padding:var(--s-3) var(--s-4);border-bottom:1px solid var(--c-line);min-width:0;scroll-margin-top:72px}legend{font-weight:700;float:left;width:100%;padding:0}legend+*{clear:both}
+.opt{display:flex;gap:var(--s-3);align-items:center;min-height:44px}.opt input{width:22px;height:22px;flex:none;accent-color:var(--c-link);margin:0}
+@media(min-width:960px){
+ .res{display:grid;grid-template-columns:var(--w-list) minmax(0,1fr);align-items:start}
+ .res.solo{display:block;max-width:720px;margin:0 auto}
+ .map{position:sticky;top:0;height:100vh}.view{display:none}.pane{padding:var(--s-5)}
+}
+@media(max-width:959px){
+ .res[data-view=list] .map{display:none}
+ /* Map view: header, controls and map together fill the screen. Notices follow below the map */
+ .res[data-view=map]:not(.solo){display:flex;flex-direction:column;min-height:calc(100vh - 56px);min-height:calc(100dvh - 56px)}
+ .res[data-view=map]:not(.solo)>.pane{padding-bottom:0}
+ .res[data-view=map] .map{flex:1 0 auto;height:auto}
+ .res[data-view=map]:not(.solo):not(.none) .listbox,.res[data-view=map] .near{display:none}
+ .res[data-view=map]:not(.solo)+.under:not(:empty){display:block}
+}
+</style>
+</head>
+<body>
+<svg hidden><defs>
+<symbol id="i-nav" viewBox="0 0 24 24"><path d="M12 3 20 20l-8-4-8 4z"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19zM12 10v4M12 17v.5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-tool" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 13l2 2 4-4"/></symbol>
+<symbol id="i-q" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.5v.5"/></symbol>
+<symbol id="i-road" viewBox="0 0 24 24"><path d="M8 3 4 21M16 3l4 18M12 4v3M12 11v3M12 18v3"/></symbol>
+</defs></svg>
+<div class="mock"><strong>Mockup. Test data, not real stations.</strong>
+<label>State <select id="state">
+<optgroup label="After Use my location">
+<option value="near">Verified area, 10 km (default)</option>
+<option value="partly">Search point in a Partly covered area</option>
+<option value="outside">Outside areas, station within 50 km</option>
+<option value="outside-empty">Outside areas, none in 10 km</option>
+<option value="nocover">Uncovered part of a covered state</option>
+<option value="otherstate">Uncovered state</option>
+</optgroup><optgroup label="After choosing a place">
+<option value="place">Test City, Verified area</option>
+<option value="place-loading">Test City, loading</option>
+<option value="place-outside">Test Village, outside areas, 25 km</option>
+<option value="place-outside-empty">Test Village, none in 10 km</option>
+<option value="place-nocover">Test Town, not covered</option>
+<option value="long">Long list, Show more, network not known</option>
+</optgroup><optgroup label="Not at launch">
+<option value="unchecked">Unchecked source shown</option>
+</optgroup><optgroup label="Browse an area">
+<option value="city">Verified city area</option>
+<option value="hwy">Partly covered highway</option>
+<option value="town">Not yet covered area</option>
+<option value="rest">Rest of the state</option>
+<option value="area-loading">Loading an area</option>
+</optgroup><optgroup label="Loading, empty and failure">
+<option value="loading">Loading</option>
+<option value="empty">No station matches</option>
+<option value="empty50">No station matches at 50 km</option>
+<option value="offline">Offline</option>
+<option value="mapdown">Map unavailable</option>
+<option value="limit">Too many searches</option>
+<option value="error">Our server failed</option>
+<option value="badaddress">Unknown area in web address</option>
+</optgroup></select></label></div>
+<a class="skip" href="#main">Skip to results</a>
+<header class="top"><a class="logo" href="home.html" aria-label="EVMarg"><svg viewBox="0 0 144 150" width="38.4" height="40" aria-hidden="true"><path d="M72 12 C39 12 15 36 15 67 C15 96 48 124 72 145 C96 124 129 96 129 67 C129 36 105 12 72 12Z" fill="#B6F542"/><path d="M79 29 L45 77 H69 L60 112 L101 60 H76 L79 29Z" fill="#111827"/></svg><span><b>EV</b>Marg</span></a><nav aria-label="Main"><a href="browse.html">Browse by state</a></nav></header>
+<main id="main" tabindex="-1">
+<div class="res" id="res" data-view="list">
+ <div class="pane">
+  <div class="head"><h1 id="title"></h1><a href="home.html" id="newsearch">New search</a></div>
+  <div id="msgs"></div>
+  <div id="tools">
+   <div class="ctl" id="ctl"></div>
+   <div class="bar"><div class="view" role="group" aria-label="Show results as"><button class="btn" id="vl" aria-pressed="true">List</button><button class="btn" id="vm" aria-pressed="false">Map</button></div><button class="btn allf" id="allf" data-f="kw">All filters</button></div>
+  </div>
+  <div id="sum" role="status"></div>
+  <div class="listbox" id="listbox"></div>
+ </div>
+ <section class="map" id="map" aria-label="Map of results"></section>
+</div>
+<div class="under" id="under"></div>
+</main>
+<dialog id="fd" aria-labelledby="fdt"><div class="dh"><h2 id="fdt">Filters</h2><button class="btn" id="fx" aria-label="Close filters"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+<div id="fb"></div><div class="df"><button class="btn" id="fc">Clear filters</button><button class="btn sign" id="fs">Show stations</button></div></dialog>
+<footer class="foot"><a href="about-data.html">About the data</a><a href="networks.html">Networks we cover</a><a href="browse.html">Browse by state</a><a href="privacy.html">Privacy</a></footer>
+<script>
+(() => {
+const $ = id => document.getElementById(id), KM = 111.195;
+const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+// Reference test data, requirements section 11. d = days since confirmed. kw null = not known.
+const st = (id, lat, net, c, status, d, area, x = {}) => ({id, name: 'Test station ' + id, lat, net, c, status, d, area, ...x});
+const BASE = [
+ st('T1', .01, 'N1', [['CCS2', 50], ['Type 2', 7]], 'op', 10, 'Test City'),
+ st('T2', .04, 'N2', [['Type 2', 22]], 'op', 200, 'Test City'),
+ st('T3', .08, 'N1', [['CCS2', 100]], 'oos', 30, 'Test City'),
+ st('T4', .085, 'N3', [['Type 2', null]], 'unk', null, 'Test City', {src: 'F1'}),
+ st('T5', .2, 'N2', [['CCS2', 150]], 'op', 5, 'Test City'),
+ st('T7', .027, 'N3', [['LECCS', 3.3]], 'op', 5, 'Test City'),
+ st('T8', .06, 'N2', [['Other', 15]], 'op', 20, 'Test City'),
+ st('T9', .42, 'N1', [['CCS2', 60]], 'op', 15, 'Test Highway', {road: 'NH-T, towards Test City only'})
+];
+const LONG = Array.from({length: 24}, (_, i) => st('T1', .003 * (i + 1), i === 4 ? null : ['N1', 'N2', 'N3'][i % 3], [['CCS2', 60]], 'op', 10, 'Test City', {name: 'Sample row ' + String(i + 1).padStart(2, '0')}));
+const PART = a => `${a} is partly covered. We have not finished checking it, so some chargers may be missing`;
+const OUT = 'You are outside the areas we cover. Only chargers in those areas are listed';
+const COVERED = '<a class="btn" href="browse.html#state">See covered areas</a><a class="btn" href="home.html">Search another place</a>';
+const AREAS = '<h2>Covered areas in Test State</h2><div class="acts" style="width:100%"><a class="btn" href="results.html#city">Test City</a><a class="btn" href="results.html#hwy">Test Highway (partly covered)</a></div>';
+// "near you" and "you are" only after Use my location. A chosen place is named instead (AC-119)
+const near = {title: 'Chargers near you', lat: 0, r: 10};
+const at = (spot, lat) => ({...near, title: 'Chargers near ' + spot, spot, lat});
+const OUTP = p => `${p} is outside the areas we cover. Only chargers in those areas are listed`;
+const CX = {
+ near,
+ partly: {...near, lat: .3, r: 25, msg: PART('Test Highway')},
+ outside: {...near, lat: .6, r: 25, msg: OUT},
+ 'outside-empty': {...near, lat: .6, msg: OUT},
+ nocover: {title: 'Chargers near you', stop: 'We do not cover this part of Test State yet. There may be chargers near you that we do not list', act: COVERED},
+ otherstate: {title: 'Chargers near you', stop: 'We do not cover this state yet. We currently cover parts of Test State', act: COVERED},
+ place: at('Test City', 0),
+ 'place-loading': {...at('Test City', 0), loading: true},
+ 'place-outside': {...at('Test Village', .6), r: 25, msg: OUTP('Test Village')},
+ 'place-outside-empty': {...at('Test Village', .6), msg: OUTP('Test Village')},
+ 'place-nocover': {title: 'Chargers near Test Town', stop: 'We do not cover Test Town yet. There may be chargers there that we do not list', act: COVERED},
+ long: {...at('Test City', 0), data: LONG},
+ unchecked: {...near, f1: true},
+ city: {title: 'Chargers in Test City', area: 'Test City', lat: 0, from: 'City centre', lo: -.05, hi: .25},
+ hwy: {title: 'Chargers on Test Highway', area: 'Test Highway', lat: .25, from: 'Test City end', lo: .24, hi: .46, msg: PART('Test Highway')},
+ town: {title: 'Test Town', stop: 'We do not cover Test Town yet. There may be chargers there that we do not list', act: AREAS},
+ rest: {title: 'Rest of Test State', stop: 'We do not cover the rest of Test State yet. There may be chargers there that we do not list', act: AREAS},
+ 'area-loading': {title: 'Chargers in Test City', area: 'Test City', lat: 0, from: 'City centre', lo: -.05, hi: .25, loading: true},
+ loading: {...near, loading: true},
+ empty: {...near, f: {conn: ['CCS2'], kw: 100}},
+ empty50: {...near, r: 50, f: {conn: ['Type 2'], kw: 100}},
+ offline: {...near, ban: ['warn', 'You appear to be offline. These are the results of your last search.', 1]},
+ mapdown: {...near, nomap: true, ban: ['', 'The map is unavailable. The list, filters and directions still work.']},
+ limit: {...near, ban: ['warn', 'Too many searches in a short time. Try again shortly. Your last results are still shown.', 1]},
+ error: {title: 'Chargers near you', bad: true, stop: 'Something went wrong on our side, so we could not search. This does not mean there are no chargers.', act: '<a class="btn sign" href="#near">Try again</a><a class="btn" href="browse.html">Browse by state</a>'},
+ badaddress: {title: 'Page not found', stop: 'We do not have an area at this web address. Check the address or choose an area from the list.', act: '<a class="btn" href="browse.html">Browse by state</a><a class="btn" href="home.html">Search near a place</a>'}
+};
+const first = () => ({conn: [], net: [], kw: 0, oos: true, lv: false});
+let X, F = first(), R = 10, shown = 20, openIds = null;
+const LV = s => s.c.every(c => c[0] === 'LECCS'), UNCLEAR = s => s.c.every(c => c[0] === 'Other');
+const dist = s => Math.abs(s.lat - X.lat) * KM;
+const net = s => s.net || 'Network not known';
+const pool = () => X.data || BASE.filter(s => !s.src || X.f1);
+const maxKw = s => { const k = s.c.map(c => c[1]).filter(k => k); return k.length ? `up to ${Math.max(...k)} kW` : 'power not known'; };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const changed = () => F.conn.length + F.net.length + (F.kw ? 1 : 0) + (F.oos ? 0 : 1) + (F.lv ? 1 : 0);
+
+function find() {
+ const out = {hit: [], lv: 0, oos: 0, pw: 0};
+ for (const s of pool()) {
+  if (X.area ? s.area !== X.area : dist(s) > R) continue;
+  if (F.net.length && !F.net.includes(net(s))) continue;
+  const c = s.c.filter(c => !F.conn.length || F.conn.includes(c[0]));
+  if (!c.length) continue;
+  const strong = !F.kw || c.some(c => c[1] >= F.kw);
+  if (!strong && !c.some(c => c[1] === null)) continue;
+  if (LV(s) && !F.lv) out.lv++;
+  else if (s.status === 'oos' && F.oos) out.oos++;
+  else if (!strong) out.pw++;
+  else out.hit.push(s);
+ }
+ out.hit.sort((a, b) => dist(a) - dist(b) || a.name.localeCompare(b.name));
+ return out;
+}
+const L = (cls, icon, t) => `<p class="line ${cls}">${ic(icon)}<span>${t}</span></p>`;
+function facts(s) {
+ const state = {op: L('', 'tool', 'Operational at last check. No live status'), oos: L('b', 'x', '<b>Out of service</b> at last check. No live status'), unk: L('', 'q', 'Status unknown. No live status')}[s.status];
+ return `<p>${s.net ? `<span class="muted">Network</span> <b>${s.net}</b>` : '<b>Network not known</b>'}</p>
+ <p>${s.c.map(c => c[0]).join(', ')}, ${maxKw(s)}</p>${state}
+ ${s.road ? L('', 'road', `<b>${s.road}</b>`) : ''}
+ ${LV(s) ? L('w', 'warn', 'Two- and three-wheelers only') : UNCLEAR(s) ? L('w', 'warn', 'May not suit cars. Check the connector') : ''}
+ ${s.src ? L('w', 'warn', `Not checked by EVMarg. Reported by ${s.src}`) : ''}
+ ${s.d === null ? L('w', 'warn', 'Date last confirmed: not known') : ''}
+ ${s.d === null || s.d > 180 ? L('w', 'warn', 'This information may be out of date') : ''}`;
+}
+const dirBtn = s => `<button class="btn" data-dir="${s.lat.toFixed(4)}, 0.0000" aria-label="Directions to ${s.name}">${ic('nav')}Directions</button>`;
+const card = s => `<li class="card"><div class="stone">${dist(s).toFixed(1)}<small>km</small></div><div>
+ <h3><a href="station.html#${s.id.toLowerCase()}">${s.name}</a></h3>
+ ${facts(s)}${dirBtn(s)}</div></li>`;
+
+function drawMap(hit) {
+ if (X.nomap) { $('map').innerHTML = '<div class="pane"><h2>Map unavailable</h2><p>Use the list to compare stations and get directions.</p></div>'; return; }
+ const lo = X.area ? X.lo : X.lat - R / KM, hi = X.area ? X.hi : X.lat + R / KM;
+ const y = lat => Math.min(95, Math.max(12, 100 - (lat - lo) / (hi - lo) * 100));
+ const groups = [];
+ for (const s of [...hit].sort((a, b) => a.lat - b.lat)) {
+  const g = groups[groups.length - 1];
+  if (g && Math.abs(y(g[0].lat) - y(s.lat)) < 11) g.push(s); else groups.push([s]);
+ }
+ const mk = groups.map((g, i) => `<button class="mk ${g.length > 1 ? 'grp' : ''}" style="top:${y(g[0].lat)}%" data-g="${i}" aria-expanded="false">${g.length > 1 ? plural(g.length, 'station') : `<span>${net(g[0])}</span><span>${maxKw(g[0])}</span>`}</button>`).join('');
+ $('map').innerHTML = `<svg aria-hidden="true"><defs><pattern id="g" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#C9D0CE"/></pattern></defs><rect width="100%" height="100%" fill="url(#g)"/></svg>
+ <div class="here" style="top:${y(X.lat)}%" title="${X.area ? X.from : X.spot || 'Search point'}"></div>${mk}
+ <div class="lbl">Placeholder map. Supplier not chosen</div><div class="credit">Map supplier credit goes here</div><div class="pop" id="pop" hidden></div>`;
+ $('map').querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
+  $('map').querySelectorAll('[data-g]').forEach(o => o.setAttribute('aria-expanded', o === b));
+  $('pop').hidden = false;
+  $('pop').innerHTML = `<button class="btn x" aria-label="Close">${ic('x')}</button>` + groups[b.dataset.g].map(s => `<section><h3>${s.name}</h3>${facts(s)}<p><a href="station.html#${s.id.toLowerCase()}">Station details</a></p>${dirBtn(s)}</section>`).join('');
+  const x = $('pop').querySelector('.x'); x.focus();
+  x.onclick = () => { $('pop').hidden = true; b.setAttribute('aria-expanded', false); b.focus(); };
+ });
+}
+
+function draw() {
+ $('title').textContent = X.title;
+ const stop = !!X.stop;
+ $('res').classList.toggle('solo', stop); $('res').classList.remove('none'); $('under').innerHTML = '';
+ $('tools').hidden = $('map').hidden = stop; $('newsearch').hidden = stop;
+ const ban = X.ban ? `<div class="note ${X.ban[0]}">${ic(X.ban[0] ? 'warn' : 'info')}<div><p>${X.ban[1]}</p>${X.ban[2] ? '<a class="btn" href="#near">Try again</a>' : ''}</div></div>` : '';
+ $('msgs').innerHTML = ban + (X.msg ? `<div class="note warn">${ic('warn')}<p>${X.msg}</p></div>` : '');
+ $('sum').innerHTML = '';
+ if (stop) { $('listbox').innerHTML = `<div class="note ${X.bad ? 'bad' : ''}" role="${X.bad ? 'alert' : 'status'}">${ic(X.bad ? 'warn' : 'info')}<p>${X.stop}</p></div><div class="acts">${X.act}</div>`; return; }
+ const n = changed(), one = (a, any) => a.length === 0 ? any : a.length === 1 ? a[0] : a.length + ' chosen';
+ $('ctl').innerHTML = `${X.area ? '' : `<label class="pick sel"><small>Radius</small><select id="rad">${[5, 10, 25, 50].map(r => `<option value="${r}" ${r === R ? 'selected' : ''}>${r} km</option>`).join('')}</select></label>`}
+ <button class="pick ${F.net.length ? 'on' : ''}" data-f="net"><small>Network</small> ${one(F.net, 'All')}</button>
+ <button class="pick ${F.conn.length ? 'on' : ''}" data-f="conn"><small>Connector</small> ${one(F.conn, 'Any')}</button>`;
+ $('allf').textContent = `All filters${n ? ` (${n} changed)` : ''}`; $('allf').classList.toggle('on', n > 0);
+ if ($('rad')) $('rad').onchange = e => { R = +e.target.value; shown = 20; draw(); $('rad').focus(); };
+ $('tools').querySelectorAll('[data-f]').forEach(b => b.onclick = () => openF(b.dataset.f));
+ if (X.loading) { $('sum').innerHTML = `<p><b>Finding ${X.title.replace('Chargers', 'chargers')}</b></p>`; $('listbox').innerHTML = '<div class="list" aria-hidden="true"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>'; drawMap([]); return; }
+ const r = find(), nets = new Set(r.hit.filter(s => s.net).map(s => s.net)).size;
+ const left = [r.lv && `${plural(r.lv, 'station')} for two- and three-wheelers only`, r.oos && `${plural(r.oos, 'station')} reported out of service`, r.pw && `${plural(r.pw, 'station')} with unknown power`].filter(Boolean);
+ // Distance is explained once per list, not on every card
+ $('sum').innerHTML = r.hit.length ? `<p><b>${plural(r.hit.length, 'station')}${nets ? ` from ${plural(nets, 'network')}` : ''}</b></p><p class="small muted near">Nearest first. Distance is straight line${X.area ? ` from ${X.from}` : ''}</p>` : '';
+ // Notices sit after the third station, or below the map in map view on a phone
+ const notes = (left.length ? `<p>Left out: ${left.join('; ')}.</p>` : '') + `<p>Not every charger is listed. <a href="networks.html">Networks we cover</a></p>`;
+ $('res').classList.toggle('none', !r.hit.length);
+ if (r.hit.length) $('under').innerHTML = notes;
+ if (!r.hit.length) {
+  const wider = !X.area && [10, 25, 50].find(v => v > R);
+  $('listbox').innerHTML = `<h2>No station matches</h2><p>We do not include every network or station, so there may be others.</p><div class="acts">${wider ? `<button class="btn sign" id="wide">Search within ${wider} km</button>` : ''}<button class="btn" id="clr">Clear filters</button></div><div class="info">${notes}</div>`;
+  if (wider) $('wide').onclick = () => { R = wider; draw(); $('title').scrollIntoView(); };
+  $('clr').onclick = clear;
+ } else {
+  const cards = r.hit.slice(0, shown).map(card);
+  cards.splice(3, 0, `<li class="info">${notes}</li>`);
+  $('listbox').innerHTML = `<h2 class="vh">Stations</h2><ul class="list">${cards.join('')}</ul>${r.hit.length > shown ? `<button class="btn more" id="more">Show more (${r.hit.length - shown} left)</button>` : ''}`;
+  if ($('more')) $('more').onclick = () => { const at = shown; shown += 20; draw(); $('listbox').querySelectorAll('h3 a')[at].focus(); };
+ }
+ drawMap(r.hit);
+ $('fs').textContent = `Show ${plural(r.hit.length, 'station')}`;
+}
+function save() { if (window.self === window.top) try { sessionStorage.setItem('evmarg-f', JSON.stringify(F)); } catch (e) {} }
+function clear() { F = first(); save(); shown = 20; draw(); if ($('fd').open) fill(); }
+function fill() {
+ const all = pool(), un = 'Network not known';
+ const nets = [...new Set(all.map(net))].sort((a, b) => (a === un) - (b === un) || a.localeCompare(b));
+ const conns = [...new Set(all.flatMap(s => s.c.map(c => c[0])))].sort((a, b) => (a === 'Other') - (b === 'Other') || a.localeCompare(b));
+ const box = (k, v, t) => `<label class="opt"><input type="checkbox" name="${k}" value="${v}" ${F[k].includes(v) ? 'checked' : ''}><span>${t || v}</span></label>`;
+ $('fb').innerHTML = `<fieldset data-k="net"><legend>Network</legend><p class="small muted">None chosen means all are shown.</p>${nets.map(v => box('net', v)).join('')}</fieldset>
+ <fieldset data-k="conn"><legend>Connector</legend><p class="small muted">Shows stations with at least one of these.</p>${conns.map(v => box('conn', v, v === 'LECCS' ? 'LECCS (two- and three-wheelers)' : v)).join('')}</fieldset>
+ <fieldset data-k="kw"><legend>Minimum power</legend><p class="small muted">Must be met by a connector you chose.</p>${[0, 7, 22, 50, 100].map(k => `<label class="opt"><input type="radio" name="kw" value="${k}" ${F.kw === k ? 'checked' : ''}><span>${k ? k + ' kW or more' : 'Any power'}</span></label>`).join('')}</fieldset>
+ <fieldset><legend>Also</legend><label class="opt"><input type="checkbox" name="oos" ${F.oos ? 'checked' : ''}><span>Hide stations reported out of service</span></label>
+ ${all.some(LV) ? `<label class="opt"><input type="checkbox" name="lv" ${F.lv ? 'checked' : ''}><span>Include chargers for two- and three-wheelers</span></label>` : ''}</fieldset>`;
+}
+$('fb').onchange = e => {
+ const t = e.target;
+ if (t.name === 'kw') F.kw = +t.value; else if (t.name === 'oos' || t.name === 'lv') F[t.name] = t.checked;
+ else F[t.name] = t.checked ? [...F[t.name], t.value] : F[t.name].filter(v => v !== t.value);
+ save(); shown = 20; draw();
+};
+let from = 'kw';
+function openF(k) { from = k; fill(); $('fd').showModal(); const f = $('fb').querySelector(`[data-k=${k === 'kw' ? 'net' : k}]`); f.scrollIntoView(); f.querySelector('input').focus(); }
+$('fx').onclick = $('fs').onclick = () => $('fd').close();
+$('fd').addEventListener('close', () => { const b = $('tools').querySelector(`[data-f=${from}]`); if (b) b.focus(); });
+$('fc').onclick = clear;
+function view(v) { $('res').dataset.view = v; $('vl').setAttribute('aria-pressed', v === 'list'); $('vm').setAttribute('aria-pressed', v === 'map'); }
+$('vl').onclick = () => view('list'); $('vm').onclick = () => view('map');
+document.addEventListener('click', e => { const b = e.target.closest('[data-dir]'); if (b) alert('In the product this opens the driver\'s map app with the destination ' + b.dataset.dir + '.'); });
+function load(restore) {
+ // "#near/map" opens a state in map view, "#near/filters" with the filters open
+ const [h, v] = location.hash.slice(1).split('/');
+ if (CX[h]) $('state').value = h; else if (X) return;
+ X = CX[$('state').value]; R = X.r || 10; shown = 20; F = {...first(), ...X.f};
+ if (restore && !X.f) try { F = {...F, ...JSON.parse(sessionStorage.getItem('evmarg-f') || '{}')}; } catch (e) {}
+ view(v === 'map' ? 'map' : 'list'); draw(); if (v === 'filters') openF('net');
+}
+$('state').onchange = () => { location.hash = $('state').value; };
+if (location.search === '?clean') document.querySelector('.mock').hidden = true;
+addEventListener('hashchange', () => load(window.self === window.top));
+load(window.self === window.top);
+})();
+</script>
+</body>
+</html>
