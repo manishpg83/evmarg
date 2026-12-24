@@ -1,13 +1,77 @@
 import pg from 'pg';
+import { DataProblem } from '../domain/problems.ts';
 
-/** The database connections of one process. Task T3 owns this folder. */
-export function createPool(connectionString: string): pg.Pool {
+/** A pool, or one connection inside a transaction. */
+export type Db = Pick<pg.Pool | pg.PoolClient, 'query'>;
+
+const { DATE, NUMERIC } = pg.types.builtins;
+
+/**
+ * The database connections of one process. The queries in this folder need a pool made here.
+ * PostgreSQL stops a query that takes longer than the limit, with error code 57014.
+ */
+export function createPool(
+  connectionString: string,
+  { queryLimitMs = 30_000 }: { queryLimitMs?: number } = {},
+): pg.Pool {
   const pool = new pg.Pool({
     connectionString,
     max: 10,
     connectionTimeoutMillis: 5_000,
+    statement_timeout: queryLimitMs,
+    types: {
+      getTypeParser: (type, format) => {
+        // pg would make a date a moment in the computer's own time zone, which can be another day.
+        if (type === DATE) return (value: string) => value;
+        // The only such column is a power of at most 1000 kW, which a number holds exactly enough.
+        if (type === NUMERIC) return Number;
+        return pg.types.getTypeParser(type, format);
+      },
+    },
   });
   // Without this, a connection that breaks while it is idle would stop the whole program.
   pool.on('error', (error) => console.error(`Database connection lost: ${error.message}`));
   return pool;
+}
+
+// PostgreSQL's codes for a lock and for a query that took too long.
+const tookTooLong = new Set(['55P03', '57014']);
+
+async function waitForTurn(client: pg.PoolClient, lockWaitMs: number): Promise<void> {
+  await client.query("SELECT set_config('lock_timeout', $1, true)", [`${lockWaitMs}ms`]);
+  try {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('evmarg maintainer change'))");
+  } catch (error) {
+    if (!tookTooLong.has((error as pg.DatabaseError).code ?? '')) throw error;
+    throw new DataProblem('Another change is still running. Nothing was changed. Try again later.');
+  }
+}
+
+/**
+ * Every change by a maintainer goes through this. All of it is saved, or nothing when work throws.
+ * Two changes never run at the same time: the second waits, then sees what the first one did. When
+ * the first takes too long, the second gives up with a DataProblem.
+ */
+export async function inTransaction<T>(
+  pool: pg.Pool,
+  work: (client: pg.PoolClient) => Promise<T>,
+  { lockWaitMs = 15_000 }: { lockWaitMs?: number } = {},
+): Promise<T> {
+  const client = await pool.connect();
+  let broken: Error | undefined;
+  try {
+    await client.query('BEGIN');
+    await waitForTurn(client, lockWaitMs);
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch((failure: Error) => {
+      broken = failure;
+    });
+    throw error;
+  } finally {
+    // A connection that could not roll back is closed instead of used again.
+    client.release(broken);
+  }
 }

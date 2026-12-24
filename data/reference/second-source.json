@@ -1,0 +1,41 @@
+{
+  "notice": "INVENTED TEST DATA from section 11 of docs/requirements/requirements.md. No station, network, place or person here is real. Never load it into the live site.",
+  "settings": {},
+  "staff": [],
+  "states": [],
+  "networks": [],
+  "sources": [
+    {
+      "code": "f2",
+      "name": "F2",
+      "kind": "community",
+      "display": "not_shown",
+      "agreementDaysAgo": null,
+      "licenceName": "Test Licence",
+      "licenceUrl": "https://f2.example/licence",
+      "creditText": "Invented test data from F2"
+    }
+  ],
+  "stations": [
+    {
+      "id": "F2-1",
+      "name": "Test station F2-1",
+      "address": "Plot F2-1, Test Road, Test City",
+      "lat": 0.03,
+      "lon": 0,
+      "area": "test-city",
+      "network": "N4",
+      "connectors": [
+        {
+          "type": "CCS2",
+          "powerKw": 60,
+          "quantity": 1
+        }
+      ],
+      "status": "operational",
+      "confirmedDaysAgo": 15,
+      "source": "f2"
+    }
+  ],
+  "places": []
+}

@@ -1,0 +1,61 @@
+{
+  "notice": "INVENTED TEST DATA from section 11 of docs/requirements/requirements.md. No station, network, place or person here is real. Never load it into the live site.",
+  "settings": {},
+  "staff": [],
+  "states": [
+    {
+      "slug": "test-state-2",
+      "name": "Test State 2",
+      "box": [
+        -0.5,
+        4.9,
+        0.5,
+        5.3
+      ],
+      "areas": [
+        {
+          "slug": "test-city-2",
+          "name": "Test City 2",
+          "type": "city",
+          "box": [
+            -0.05,
+            5,
+            0.05,
+            5.2
+          ],
+          "roadLine": null,
+          "reference": {
+            "name": "City 2 centre",
+            "lat": 5.1,
+            "lon": 0
+          },
+          "status": "verified",
+          "verifiedDaysAgo": 9
+        }
+      ]
+    }
+  ],
+  "networks": [],
+  "sources": [],
+  "stations": [
+    {
+      "id": "S2-1",
+      "name": "Test station S2-1",
+      "address": "Plot S2-1, Test Road, Test City 2",
+      "lat": 5.11,
+      "lon": 0,
+      "area": "test-city-2",
+      "network": "N1",
+      "connectors": [
+        {
+          "type": "CCS2",
+          "powerKw": 60,
+          "quantity": 1
+        }
+      ],
+      "status": "operational",
+      "confirmedDaysAgo": 15
+    }
+  ],
+  "places": []
+}

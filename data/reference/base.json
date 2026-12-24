@@ -1,0 +1,349 @@
+{
+  "notice": "INVENTED TEST DATA from section 11 of docs/requirements/requirements.md. No station, network, place or person here is real. Never load it into the live site.",
+  "settings": {
+    "contact_email": "contact@evmarg.example",
+    "map_on": "true"
+  },
+  "staff": [
+    {
+      "code": "TEST-M1",
+      "name": "Test maintainer",
+      "isMaintainer": true
+    },
+    {
+      "code": "TEST-C1",
+      "name": "Test collector",
+      "isMaintainer": false
+    },
+    {
+      "code": "TEST-R1",
+      "name": "Test reviewer",
+      "isMaintainer": false
+    }
+  ],
+  "states": [
+    {
+      "slug": "test-state",
+      "name": "Test State",
+      "box": [
+        -0.5,
+        -2,
+        0.5,
+        0.8
+      ],
+      "areas": [
+        {
+          "slug": "test-city",
+          "name": "Test City",
+          "type": "city",
+          "box": [
+            -0.05,
+            -0.05,
+            0.05,
+            0.25
+          ],
+          "roadLine": null,
+          "reference": {
+            "name": "City centre",
+            "lat": 0,
+            "lon": 0
+          },
+          "status": "verified",
+          "verifiedDaysAgo": 9
+        },
+        {
+          "slug": "test-highway",
+          "name": "Test Highway",
+          "type": "highway",
+          "box": [
+            -0.05,
+            0.25,
+            0.05,
+            0.45
+          ],
+          "roadLine": [
+            [
+              0,
+              0.25
+            ],
+            [
+              0,
+              0.45
+            ]
+          ],
+          "reference": {
+            "name": "Test City end",
+            "lat": 0.25,
+            "lon": 0
+          },
+          "status": "partly_covered",
+          "verifiedDaysAgo": null
+        },
+        {
+          "slug": "test-town",
+          "name": "Test Town",
+          "type": "city",
+          "box": [
+            -0.05,
+            -1.05,
+            0.05,
+            -0.95
+          ],
+          "roadLine": null,
+          "reference": {
+            "name": "Town centre",
+            "lat": -1,
+            "lon": 0
+          },
+          "status": "not_covered",
+          "verifiedDaysAgo": null
+        }
+      ]
+    }
+  ],
+  "networks": [
+    {
+      "name": "N1",
+      "phone": "1800 000 0001",
+      "website": "https://n1.example"
+    },
+    {
+      "name": "N2",
+      "phone": null,
+      "website": "https://n2.example"
+    },
+    {
+      "name": "N3",
+      "phone": null,
+      "website": null
+    }
+  ],
+  "sources": [
+    {
+      "code": "f1",
+      "name": "F1",
+      "kind": "community",
+      "display": "shown",
+      "agreementDaysAgo": 30,
+      "licenceName": "Test Licence",
+      "licenceUrl": "https://f1.example/licence",
+      "creditText": "Invented test data from F1"
+    }
+  ],
+  "stations": [
+    {
+      "id": "T1",
+      "name": "Test station T1",
+      "address": "Plot T1, Test Road, Test City",
+      "lat": 0.01,
+      "lon": 0,
+      "area": "test-city",
+      "network": "N1",
+      "connectors": [
+        {
+          "type": "CCS2",
+          "powerKw": 50,
+          "quantity": 2
+        },
+        {
+          "type": "TYPE_2",
+          "powerKw": 7,
+          "quantity": 1
+        }
+      ],
+      "status": "operational",
+      "confirmedDaysAgo": 10,
+      "chargingPoints": 3,
+      "access": "open",
+      "findingNote": "Basement 2, ask security"
+    },
+    {
+      "id": "T2",
+      "name": "Test station T2",
+      "address": "Plot T2, Test Road, Test City",
+      "lat": 0.04,
+      "lon": 0,
+      "area": "test-city",
+      "network": "N2",
+      "connectors": [
+        {
+          "type": "TYPE_2",
+          "powerKw": 22,
+          "quantity": 2
+        }
+      ],
+      "status": "operational",
+      "confirmedDaysAgo": 200
+    },
+    {
+      "id": "T3",
+      "name": "Test station T3",
+      "address": "Plot T3, Test Road, Test City",
+      "lat": 0.08,
+      "lon": 0,
+      "area": "test-city",
+      "network": "N1",
+      "connectors": [
+        {
+          "type": "CCS2",
+          "powerKw": 100,
+          "quantity": 1
+        }
+      ],
+      "status": "out_of_service",
+      "confirmedDaysAgo": 30
+    },
+    {
+      "id": "T4",
+      "name": "Test station T4",
+      "address": "Plot T4, Test Road, Test City",
+      "lat": 0.085,
+      "lon": 0,
+      "area": "test-city",
+      "network": "N3",
+      "connectors": [
+        {
+          "type": "TYPE_2",
+          "powerKw": null,
+          "quantity": 1
+        }
+      ],
+      "status": "unknown",
+      "confirmedDaysAgo": null,
+      "source": "f1"
+    },
+    {
+      "id": "T5",
+      "name": "Test station T5",
+      "address": "Plot T5, Test Road, Test City",
+      "lat": 0.2,
+      "lon": 0,
+      "area": "test-city",
+      "network": "N2",
+      "connectors": [
+        {
+          "type": "CCS2",
+          "powerKw": 150,
+          "quantity": 4
+        }
+      ],
+      "status": "operational",
+      "confirmedDaysAgo": 5
+    },
+    {
+      "id": "T6",
+      "name": "Test station T6",
+      "address": "Plot T6, Test Road, Test City",
+      "lat": 0.02,
+      "lon": 0,
+      "area": "test-city",
+      "network": "N1",
+      "connectors": [
+        {
+          "type": "CCS2",
+          "powerKw": 50,
+          "quantity": 1
+        }
+      ],
+      "status": "removed",
+      "confirmedDaysAgo": 5
+    },
+    {
+      "id": "T7",
+      "name": "Test station T7",
+      "address": "Plot T7, Test Road, Test City",
+      "lat": 0.027,
+      "lon": 0,
+      "area": "test-city",
+      "network": "N3",
+      "connectors": [
+        {
+          "type": "LECCS",
+          "powerKw": 3.3,
+          "quantity": 2
+        }
+      ],
+      "status": "operational",
+      "confirmedDaysAgo": 5
+    },
+    {
+      "id": "T8",
+      "name": "Test station T8",
+      "address": "Plot T8, Test Road, Test City",
+      "lat": 0.06,
+      "lon": 0,
+      "area": "test-city",
+      "network": "N2",
+      "connectors": [
+        {
+          "type": "OTHER",
+          "powerKw": 15,
+          "quantity": 1
+        }
+      ],
+      "status": "operational",
+      "confirmedDaysAgo": 20
+    },
+    {
+      "id": "T9",
+      "name": "Test station T9",
+      "address": "Plot T9, Test Road, Test Highway",
+      "lat": 0.42,
+      "lon": 0,
+      "area": "test-highway",
+      "network": "N1",
+      "connectors": [
+        {
+          "type": "CCS2",
+          "powerKw": 60,
+          "quantity": 2
+        }
+      ],
+      "status": "operational",
+      "confirmedDaysAgo": 15,
+      "roadName": "NH-T",
+      "direction": "towards",
+      "towards": "Test City"
+    },
+    {
+      "id": "T10",
+      "name": "Test station T10",
+      "address": "Plot T10, Test Road, Test Town",
+      "lat": -1,
+      "lon": 0,
+      "area": "test-town",
+      "network": "N2",
+      "connectors": [
+        {
+          "type": "CCS2",
+          "powerKw": 60,
+          "quantity": 1
+        }
+      ],
+      "status": "operational",
+      "confirmedDaysAgo": 15
+    }
+  ],
+  "places": [
+    {
+      "id": "test-village",
+      "state": "test-state",
+      "name": "Test Village",
+      "context": "Test State",
+      "otherNames": [],
+      "lat": 0.6,
+      "lon": 0,
+      "rank": 3
+    },
+    {
+      "id": "test-town",
+      "state": "test-state",
+      "name": "Test Town",
+      "context": "Test State",
+      "otherNames": [],
+      "lat": -1,
+      "lon": 0,
+      "rank": 3
+    }
+  ]
+}
