@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { parseRows, stringify, type Row } from './csv.ts';
-import { isChange, key, kilometres, placeRows, withAdditions } from './rows.ts';
+import {
+  checkSize,
+  isChange,
+  key,
+  kilometres,
+  newNames,
+  placeRows,
+  withAdditions,
+} from './rows.ts';
 
 const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8');
 const text = read('places.csv');
@@ -181,7 +189,8 @@ describe('placeRows', () => {
       node(4, 'locality', 'Some Society', { 'addr:street': 'Some Road' }),
       node(5, 'locality', 'Somebody', known),
     ];
-    const { rows } = run(elements, district('Devbhumi Dwaraka', 5));
+    const districts = [...district('Devbhumi Dwaraka', 5), ...district('Ahmedabad', 1, 2, 3, 4)];
+    const { rows } = run(elements, districts);
     expect(rows.map(({ name, rank }) => name + rank)).toEqual(['Known5']);
   });
 
@@ -254,7 +263,7 @@ describe('placeRows', () => {
   });
 
   test('joins two spellings of one place, but not two numbers or two neighbours', () => {
-    const { rows } = run([
+    const elements = [
       node(1, 'village', 'Ganeshpar'),
       node(2, 'village', 'Ganeshpur', {}, 23.002),
       node(3, 'village', 'Ganeshpor', {}, 23.01),
@@ -266,7 +275,8 @@ describe('placeRows', () => {
       node(9, 'village', 'Khakhra'),
       node(10, 'village', 'Katpur'),
       node(11, 'village', 'Rajpur'),
-    ]);
+    ];
+    const { rows } = run(elements, district('Kutch', 6, 7));
     expect(rows.map(({ name, alt_names }) => [name, alt_names].join(' ').trim())).toEqual([
       'Dabela No.1',
       'Dabela No.2',
@@ -278,6 +288,41 @@ describe('placeRows', () => {
       'Ramanagar',
       'Ramnagar',
     ]);
+  });
+
+  test('keeps two spellings apart when each has an outline of its own', () => {
+    const outline = (id: number, name: string, lat: number) => ({
+      type: 'way',
+      id,
+      center: { lat, lon: 72 },
+      tags: { place: 'village', name },
+    });
+    const elements = [node(1, 'village', 'Rajpur'), outline(2, 'Rajpar', 23.002)];
+    expect(names(elements)).toEqual(['Rajpur']);
+    expect(names([...elements, outline(3, 'Rajpur', 22.995)])).toEqual(['Rajpar', 'Rajpur']);
+  });
+
+  test('uses the name when only the English name is wrong', () => {
+    const elements = [
+      node(1, 'village', 'Dattapura', { 'name:en': 'Vns HOSTEL' }),
+      node(2, 'village', 'punadi patia', { 'name:en': 'Sorry', 'name:hi': 'Sorry' }),
+      node(3, 'village', 'Gothangam', { 'name:en': 'गोठनगाम' }),
+      node(4, 'village', 'Some Flats', { 'name:en': 'Sorry' }),
+      node(5, 'village', 'Plain', { 'name:en': 'Army Hostel' }),
+    ];
+    const { rows } = run(elements);
+    expect(rows.map(({ name, alt_names }) => name + alt_names)).toEqual([
+      'Dattapura',
+      'Gothangam',
+      'punadi patia',
+    ]);
+  });
+
+  test.each(['quarter', 'neighbourhood', 'hamlet'])('needs a district for a %s', (kind) => {
+    const places = [node(1, kind, 'Somebody'), node(2, 'village', 'Sasan Gir')];
+    expect(names(places)).toEqual(['Sasan Gir']);
+    expect(names(places, district('Devbhumi Dwaraka', 1))).toEqual(['Sasan Gir']);
+    expect(names(places, district('Kutch', 1))).toEqual(['Sasan Gir', 'Somebody']);
   });
 
   test('gives a place on a district border the state instead', () => {
@@ -298,6 +343,23 @@ describe('placeRows', () => {
     const late = { elements: [], remark: 'runtime error: Query timed out' };
     expect(() => placeRows(late, { elements: [] })).toThrow('did not finish');
   });
+});
+
+test('checkSize refuses an empty list and one that is far too small', () => {
+  expect(() => checkSize([])).toThrow('Only 0 places');
+  expect(() => checkSize(rows.slice(0, 2999))).toThrow('Only 2999 places');
+  expect(() => checkSize(rows)).not.toThrow();
+});
+
+test('newNames gives each name and spelling that its district did not have', () => {
+  const [row] = rows as [Row];
+  const old = { ...row, name: 'Bhuj', context: 'Kutch district', alt_names: 'Bhooj' };
+  const after = [
+    { ...old, id: 'osm-n2', alt_names: 'Bhooj|Bhuj Town' },
+    { ...old, context: 'Surat district', alt_names: '' },
+  ];
+  expect(newNames([old], after)).toEqual(['Kutch district: "Bhuj Town"', 'Surat district: "Bhuj"']);
+  expect(newNames(after, after)).toEqual([]);
 });
 
 describe('withAdditions', () => {

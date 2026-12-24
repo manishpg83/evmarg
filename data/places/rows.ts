@@ -46,10 +46,11 @@ const building = /\b(hostel|flats|apartments|children'?s village)\b/i;
 const guarded = /\b(BSF|IAF|army|navy|air ?force|atomic|nuclear)\b/i;
 
 // In this district many of the smallest entries carry the name of a private person.
+// A place in no district may be in this one.
 const personal = 'Devbhumi Dwaraka';
 const mayNamePerson = (name: string, kind: string, districts: string[]) =>
-  districts.includes(personal) &&
-  (['quarter', 'hamlet', 'locality'].includes(kind) ||
+  (districts.length === 0 || districts.includes(personal)) &&
+  (['quarter', 'neighbourhood', 'hamlet', 'locality'].includes(kind) ||
     ['Kishorkumar', 'Markhibhai'].includes(name));
 
 // On 24 December 2026 there were 34 districts, 333 places in that one, and 9 places in none.
@@ -57,6 +58,8 @@ const mayNamePerson = (name: string, kind: string, districts: string[]) =>
 const leastDistricts = 30;
 const leastPersonal = 300;
 const mostWithoutDistrict = 20;
+// The list had 3,342 places that day.
+const leastPlaces = 3000;
 
 /**
  * Most entries marked "locality" are housing societies, buildings, lakes and crossings, and some
@@ -82,12 +85,18 @@ export const key = (text: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\p{Mc}\p{Mn}]|[\u0300-\u036f]/gu, '');
 
-/** The name in Latin letters, because the site is in English. */
+const isName = (text: string) =>
+  /[a-z]/i.test(text) && !notNames.has(key(text)) && !building.test(text);
+
+/** The name in Latin letters, because the site is in English. A wrong "name:en" gives way to "name". */
 function latinName(tags: Record<string, string>): string {
-  const name = tidy(tags['name:en'] ?? tags['name'] ?? '');
-  if (isLatin(name)) return name;
-  const [part = ''] = name.split(/ (?=[^\x20-\x7e])/); // "Khareda ખરેડા"
-  return isLatin(part) ? part : '';
+  const found = [tags['name:en'], tags['name']].map((tag) => {
+    const name = tidy(tag ?? '');
+    if (isLatin(name)) return name;
+    const [part = ''] = name.split(/ (?=[^\x20-\x7e])/); // "Khareda ખરેડા"
+    return isLatin(part) ? part : '';
+  });
+  return found.find(isName) ?? found.find((name) => name !== '') ?? '';
 }
 
 const otherNames = (tags: Record<string, string>) =>
@@ -113,17 +122,23 @@ function isNearlyEqual(a: string, b: string) {
   return restA.slice(1) === restB.slice(1) || restA.slice(1) === restB || restA === restB.slice(1);
 }
 
-/** The map often holds one place twice, as a point and as an outline, sometimes spelled differently. */
-function isSamePlace(a: Found, b: Found) {
+/**
+ * The map often holds one place twice, as a point and as an outline, sometimes spelled differently.
+ * Two spellings that each have an outline of their own are two places, such as Rajpar and Rajpur.
+ */
+function isSamePlace(a: Found, b: Found, outlines: Found[]) {
   const [keyA, keyB] = [key(a.name), key(b.name)];
   if (keyA === keyB) {
     return kilometres(a, b) <= (inTown.has(a.kind) && inTown.has(b.kind) ? 0.5 : 2.5);
   }
+  const hasOutline = (place: Found) =>
+    outlines.some((o) => key(o.name) === key(place.name) && kilometres(o, place) <= 2.5);
   return (
     !inTown.has(a.kind) &&
     !inTown.has(b.kind) &&
     isNearlyEqual(keyA, keyB) &&
-    kilometres(a, b) <= 0.4
+    kilometres(a, b) <= 0.4 &&
+    !(hasOutline(a) && hasOutline(b))
   );
 }
 
@@ -191,7 +206,8 @@ export function placeRows(places: Answer, districts: Answer) {
     if (kind === 'locality' && !isKnownLocality(tags)) report.locality++;
     else if (!/[a-z]/i.test(name) || notNames.has(key(name))) report.noName++;
     else if (building.test(name)) report.building++;
-    else if ([name, ...others].some((text) => guarded.test(text))) report.guarded++;
+    else if ([name, tags['name:en'] ?? '', ...others].some((text) => guarded.test(text)))
+      report.guarded++;
     else if (mayNamePerson(name, kind, inDistricts)) report.person++;
     else if (at.lat === undefined || at.lon === undefined) throw new Error(`${name}: no position`);
     else {
@@ -215,9 +231,10 @@ export function placeRows(places: Answer, districts: Answer) {
       Number(b.isNode) - Number(a.isNode) ||
       (a.id < b.id ? -1 : 1),
   );
+  const outlines = found.filter(({ isNode }) => !isNode);
   const kept: Found[] = [];
   for (const place of found) {
-    const same = kept.find((other) => isSamePlace(other, place));
+    const same = kept.find((other) => isSamePlace(other, place, outlines));
     if (same) {
       report.repeated++;
       same.others.push(place.name, ...place.others);
@@ -254,6 +271,22 @@ const inOrder = (rows: Row[]) =>
   rows.toSorted(
     (a, b) => Number(a.rank) - Number(b.rank) || compare(a.name, b.name) || compare(a.id, b.id),
   );
+
+/** An empty or cut answer must not replace the list. */
+export function checkSize(rows: Row[]) {
+  if (rows.length < leastPlaces) {
+    throw new Error(`Only ${rows.length} places were found. See README.md.`);
+  }
+}
+
+/** One line for each name or spelling that its district did not have in the last list. */
+export function newNames(before: Row[], after: Row[]): string[] {
+  const all = ({ name, alt_names }: Row) => [name, ...alt_names.split('|')].filter(Boolean);
+  const line = (context: string, text: string) => `${context}: ${JSON.stringify(text)}`;
+  const old = new Set(before.flatMap((row) => all(row).map((text) => line(row.context, text))));
+  const now = after.flatMap((row) => all(row).map((text) => line(row.context, text)));
+  return [...new Set(now)].filter((text) => !old.has(text)).sort();
+}
 
 /** A row of additions.csv with an OpenStreetMap ID changes that place. Any other row is a new place. */
 export const isChange = ({ id }: Row) => id.startsWith('osm-');

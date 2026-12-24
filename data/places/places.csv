@@ -939,6 +939,7 @@ osm-n617194816,gujarat,Dasada,Surendranagar district,,23.32389,71.83144,4
 osm-n12278960200,gujarat,Dasaj,Mahesana district,,23.84283,72.44833,4
 osm-n14107981998,gujarat,Dashela,Gandhinagar district,દશેલા,23.26940,72.72971,4
 osm-n4269799673,gujarat,Datrana,Devbhumi Dwaraka district,,22.19590,69.41304,4
+osm-n4319442989,gujarat,Dattapura,Vadodara district,,22.29090,73.34588,4
 osm-n2530373662,gujarat,Daudpur,Patan district,,23.74719,71.67844,4
 osm-n12353504238,gujarat,Davad,Sabarkantha district,,23.72693,72.85353,4
 osm-n7006600897,gujarat,Davri,Kutch district,દાવરી|देवरी,23.70716,70.64099,4
@@ -1227,6 +1228,7 @@ osm-n6830043100,gujarat,Gorewali,Kutch district,ગોરેવાલી|गो�
 osm-n12335742664,gujarat,Gorinja,Devbhumi Dwaraka district,,22.16165,69.05964,4
 osm-n12455705364,gujarat,Goriyali,Devbhumi Dwaraka district,,22.34104,69.05771,4
 osm-n781009057,gujarat,Gorsar,Porbandar district,,21.33306,69.90041,4
+osm-n5746301718,gujarat,Gothangam,Surat district,,21.29512,72.87929,4
 osm-n7006600850,gujarat,Govindpar,Kutch district,ગોવિંદપાર|गोविंदपार,23.43273,70.64430,4
 osm-n6985920575,gujarat,Goyla,Kutch district,ગોયલ|गोयला,23.43960,68.84610,4
 osm-n4487920890,gujarat,Gozariya,Mahesana district,Gozaria,23.47948,72.56359,4
@@ -2385,12 +2387,13 @@ osm-w746993948,gujarat,Rajavadar,Bhavnagar district,રાજાવદર,21.215
 osm-n6847676312,gujarat,Rajda,Kutch district,રાજડા|राजदा,22.96369,69.29764,4
 osm-n3303105138,gujarat,Rajgadh,Surendranagar district,,23.00603,71.56407,4
 osm-n6789202803,gujarat,Rajpar,Kutch district,રાજપર|राजपर,23.09323,69.37214,4
+osm-w1093205906,gujarat,Rajpar,Morbi district,,22.76743,70.77399,4
 osm-n7006562361,gujarat,Rajpar Timbo,Kutch district,રાજપર ટોમ્બો|राजपर टिमबो,22.88918,69.36734,4
 osm-n12352224427,gujarat,Rajpara,Devbhumi Dwaraka district,,22.36184,69.10814,4
 osm-n1607859874,gujarat,Rajpardi,Bharuch district,,21.77213,73.21919,4
 osm-n2527716455,gujarat,Rajpur,Patan district,,23.80241,72.12064,4
 osm-n4283882314,gujarat,Rajpur,Mahesana district,,23.31698,72.43136,4
-osm-n6772489354,gujarat,Rajpur,Morbi district,Rajpar,22.76986,70.77450,4
+osm-n6772489354,gujarat,Rajpur,Morbi district,,22.76986,70.77450,4
 osm-n2501379926,gujarat,Rajpura,Ahmedabad district,,23.40848,72.24942,4
 osm-n2501514566,gujarat,Rajpura,Mahesana district,,23.32900,72.41037,4
 osm-n7006600772,gujarat,Rajthali,Kutch district,રાજથળી|राजथली,23.30061,70.71311,4
@@ -3078,6 +3081,7 @@ osm-n4487985364,gujarat,kumbhara,Botad district,,22.23790,71.52286,4
 osm-n4487988724,gujarat,machhiyala nana,Amreli district,,21.65923,71.23432,4
 osm-n14498525253,gujarat,oran,Sabarkantha district,ઓરણ,23.40138,72.82344,4
 osm-n14107270123,gujarat,patnakuva,Gandhinagar district,પાટનાકુંવા,23.29172,72.87325,4
+osm-n7023459212,gujarat,punadi patia,Kutch district,,23.01572,69.50109,4
 osm-n7023459672,gujarat,A.P.M.C,Kutch district,,23.25773,69.69320,5
 osm-n11528466521,gujarat,Adharshnagar,Junagadh district,,21.52806,70.44704,5
 osm-n8519862714,gujarat,Aditya Nagar Society,Valsad district,,20.58762,72.92510,5
@@ -3102,7 +3106,6 @@ osm-n646784440,gujarat,Bagadu,Junagadh district,,21.37516,70.51346,5
 osm-n11528559800,gujarat,Balas Nagar,Junagadh district,,21.52768,70.45134,5
 osm-n8039800612,gujarat,Bamanbore GIDC,Surendranagar district,,22.40174,71.02481,5
 osm-n7028659263,gujarat,Bankers Colony,Kutch district,,23.24098,69.66550,5
-osm-n646829232,gujarat,Bavalwala Chowk,Gujarat,,21.17738,70.63521,5
 osm-n2288838216,gujarat,Bhagwat Nagar,Ahmedabad district,,23.06490,72.52689,5
 osm-n7023459471,gujarat,Bhimdevka Agni,Kutch district,,23.30455,70.78202,5
 osm-n7023459358,gujarat,Bhimdevka Attamri,Kutch district,,23.31879,70.75652,5
@@ -3115,10 +3118,8 @@ osm-n11150012661,gujarat,Blochwada,Junagadh district,,21.52590,70.46545,5
 osm-n7023459674,gujarat,Camp Area,Kutch district,,23.24493,69.67954,5
 osm-n6852423134,gujarat,Chakrai,Kutch district,ચકરાઈ|चक्री,23.56108,68.73531,5
 osm-n3277005603,gujarat,Cher,Ahmedabad district,,22.25378,72.09197,5
-osm-n643472817,gujarat,Dadhala Ness,Gujarat,,21.23142,70.58747,5
 osm-n3333984475,gujarat,Dalal Colony,Ahmedabad district,,22.99219,72.61161,5
 osm-n7028659240,gujarat,Danda Bazaar,Kutch district,,23.23943,69.72209,5
-osm-n643507913,gujarat,Dedakadi Parks base,Gujarat,,21.27421,70.58314,5
 osm-n7023459365,gujarat,Dedharva Ishan,Kutch district,,23.46442,70.72428,5
 osm-n7023459366,gujarat,Dedharva Uttar,Kutch district,,23.45833,70.69105,5
 osm-n7023459731,gujarat,Dhara Nagar,Kutch district,,23.25239,69.67441,5
@@ -3169,11 +3170,8 @@ osm-n3276840153,gujarat,Kadipur,Ahmedabad district,,22.28931,72.19858,5
 osm-n11528559799,gujarat,Kailash Nagar,Junagadh district,,21.53610,70.45120,5
 osm-n3198369846,gujarat,Kaliamba,Tapi district,,21.42226,74.01973,5
 osm-n5850996928,gujarat,Kalpana Nagar Society,Gandhinagar district,,23.16115,72.80887,5
-osm-n646829224,gujarat,Kamleshwar Nes,Gujarat,,21.20334,70.65719,5
 osm-n14107270121,gujarat,Kantharpur,Gandhinagar district,કંથારપુરા,23.30137,72.85003,5
 osm-n2629368808,gujarat,Katargam Daravaja,Surat district,,21.21027,72.82683,5
-osm-n643527330,gujarat,Kerambha,Gujarat,,21.26646,70.55422,5
-osm-n643545228,gujarat,Khada ness,Gujarat,,21.23365,70.55234,5
 osm-n11528559797,gujarat,Khakhi Nagar,Junagadh district,,21.52459,70.43796,5
 osm-n7006600770,gujarat,Kharoda,Kutch district,ખરોડ|खारोडा,23.87404,70.23402,5
 osm-n10131664917,gujarat,Khodiyar Nagar,Ahmedabad district,,23.06384,72.54307,5

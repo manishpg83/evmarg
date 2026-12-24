@@ -72,3 +72,24 @@ test('no single building, home for children or typing mistake is offered', () =>
   const bad = /\b(sorry|hostel|flats|apartments|tenements|orphanage|children'?s)\b/i;
   expect(rows.filter((row) => bad.test(`${row.name}|${row.alt_names}`))).toEqual([]);
 });
+
+// T17. Places that were lost or joined by mistake.
+describe('a restored place is offered under its own name, where the map has it', () => {
+  test.each([
+    ['Dattapura', 'Vadodara district', 22.2909, 73.3459],
+    ['Punadi Patia', 'Kutch district', 23.0157, 69.5011],
+    ['Gothangam', 'Surat district', 21.2951, 72.8793],
+    ['Rajpar', 'Morbi district', 22.7674, 70.774],
+    ['Rajpur', 'Morbi district', 22.7699, 70.7745],
+  ])('%s in %s', (typed, context, lat, lon) => {
+    const found = rows.filter(
+      (row) => row.context === context && spellings(row).includes(key(typed)),
+    );
+    expect(found.map(({ name }) => key(name))).toEqual([key(typed)]);
+    expect(kilometres({ lat: +found[0]!.lat, lon: +found[0]!.lon }, { lat, lon })).toBeLessThan(2);
+  });
+});
+
+test('none of the smallest places is without a district, because it could name a person', () => {
+  expect(rows.filter(({ rank, context }) => rank === '5' && context === 'Gujarat')).toEqual([]);
+});

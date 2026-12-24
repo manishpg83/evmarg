@@ -27,18 +27,21 @@ UTF-8 without a byte order mark, commas, LF line endings. `additions.csv` has th
 
 ## What is left out
 
-Of 3,914 entries read, 3,342 are in the list:
+Of 3,914 entries read, 3,340 are in the list:
 
 - 246 marked `locality`: mostly buildings, housing societies, lakes and road crossings, and some people's names.
   Only one with its own Wikidata entry that is not a natural feature or a sight is kept: Juhapura, Gilosan
   and Tuna Port. Real places are still lost, such as Bhestan (Surat), Hansol-Sardarnagar and Muthiya Gam
   (Ahmedabad), because nothing in the map tells them from the rest. A person who knows one can add it.
-- 11 with no name in Latin letters, or with a word or number typed by mistake.
-- 4 single buildings: a hostel, two blocks of flats and a children's home.
+- 9 with no name in Latin letters, or with a word or number typed by mistake. When only `name:en` is wrong,
+  `name` is used: Dattapura (Vadodara), punadi patia (Kutch) and Gothangam (Surat).
+- 3 single buildings: two blocks of flats and a children's home.
 - 8 military and nuclear sites. Whether these may be published needs legal advice.
-- 146 of the smallest entries in Devbhumi Dwaraka district, because many carry a private person's name.
-- 157 repeats. The map often holds one place as a point and as an outline. Two entries within 400 m whose names
-  differ by one letter also count as one, and the second name becomes another spelling.
+- 146 of the smallest entries in Devbhumi Dwaraka district, because many carry a private person's name, and
+  6 of the smallest that are in no district, because they could be there.
+- 156 repeats. The map often holds one place as a point and as an outline. Two entries within 400 m whose names
+  differ by one letter also count as one, and the second name becomes another spelling. They stay apart when
+  the map has an outline for each name, as for Rajpar and Rajpur (Morbi).
 
 Census marks such as "(CT)" are taken off. Names and spellings are otherwise as the map's contributors wrote
 them. They have not been checked on site.
@@ -62,6 +65,9 @@ until a person who knows the places adds them.
 osm-n245711197,,Ahmedabad,,Amdavad,,,
 ```
 
+An added spelling ranks below names in which a word starts with the same text: "Mehsana" offers Mehsana
+Lakhvad first and Mahesana second. That order comes from the search, not from this list.
+
 The build stops when no place has that ID and name, because the map may have changed. Find the new ID in
 `places.csv` and correct the row.
 
@@ -71,13 +77,16 @@ The build stops when no place has that ID and name, because the map may have cha
 | Rank 3 for Navrangpura in Ahmedabad        | It is part of the city (architecture, section 3). The map calls it a village |
 | All others, such as Mehsana and Bet Dwarka | The `wikipedia` tag of the same place in OpenStreetMap                       |
 
-## When the build stops for the districts
+## When the build stops
 
-The filter for private people's names needs the right district. The build stops, and `places.csv` stays as it
-was, when the districts answer has fewer than 30 districts, has no "Devbhumi Dwaraka" or fewer than 300 places
-in it, or when more than 20 places are in no district. First ask for the districts again. If the map itself has
-changed, correct the name or the limits at the top of `rows.ts`, and read every new name in that district
-before you save the list.
+**Too few places.** With fewer than 3,000 places from the map, `places.csv` stays as it was. The answer was
+empty or cut short: ask for the places again.
+
+**The districts.** The filter for private people's names needs the right district. The build stops, and
+`places.csv` stays as it was, when the districts answer has fewer than 30 districts, has no "Devbhumi Dwaraka"
+or fewer than 300 places in it, or when more than 20 places are in no district. First ask for the districts
+again. If the map itself has changed, correct the name or the limits at the top of `rows.ts`, and read every new
+name in that district before you save the list.
 
 ## Making it again
 
@@ -92,5 +101,9 @@ node data/places/build.ts "<folder>/places.json" "<folder>/districts.json"
 npx vitest run --project tools data
 ```
 
-Then update the dates, numbers and SHA-256 values above, and read the changes in `places.csv`. Look for names
-of private people in every district: the filter covers only one.
+**A person must read the new names before the new list is used.** The build prints every name and spelling that
+its district did not have in the last `places.csv`. Look for names of private people in every district: the
+filter covers only one. If there is one, do not use the list. The names are printed only once, because the
+build replaces the file. Before a commit, `git diff data/places/places.csv` shows the changes again.
+
+Then update the dates, numbers and SHA-256 values above.
