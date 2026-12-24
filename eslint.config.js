@@ -36,13 +36,27 @@ export default defineConfig(
   {
     // A forgotten "await" can lose an error or a database change.
     // In a test it can turn a failure into a pass.
-    // Not for .vue files: TypeScript then refuses every file name that does not exist, and the tests
-    // of the lint rule below use such names. Reviewers look for it there.
-    files: ['**/*.ts'],
-    languageOptions: { parserOptions: { projectService: true } },
+    files: ['**/*.{ts,vue}'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        // The same for .ts and .vue: a difference makes TypeScript load everything again.
+        extraFileExtensions: ['.vue'],
+      },
+    },
     rules: {
       '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-misused-promises': 'error',
+    },
+  },
+  {
+    // The tests in scripts/tests/ use this name for their examples. The file does not exist, and
+    // TypeScript refuses such files. (allowDefaultProject accepts it, but takes three times as long.)
+    files: ['web/src/pages/example/Example.vue'],
+    languageOptions: { parserOptions: { projectService: false } },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'off',
+      '@typescript-eslint/no-misused-promises': 'off',
     },
   },
   {

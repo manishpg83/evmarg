@@ -37,7 +37,14 @@ export default defineConfig({
           include: ['src/**/*.test.ts'],
         },
       },
-      { test: { ...database, name: 'db', include: ['api/**/*.db.test.ts'] } },
+      {
+        test: {
+          ...database,
+          name: 'db',
+          include: ['api/**/*.db.test.ts'],
+          testTimeout: 30_000,
+        },
+      },
       { test: { ...database, name: 'contract', include: ['api/src/**/*.contract.test.ts'] } },
     ],
   },

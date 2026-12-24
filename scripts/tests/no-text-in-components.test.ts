@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ESLint } from 'eslint';
 import { expect, test } from 'vitest';
@@ -151,4 +152,20 @@ test('a missing await is reported in browser tests, page tests and API tests', a
   ]) {
     expect(await problems(code, file, '@typescript-eslint/no-floating-promises'), file).toBe(1);
   }
+});
+
+test('a missing await is reported in the script of a page, and correct code is accepted', async () => {
+  const missing = (call: string): Promise<number> =>
+    problems(
+      `<script setup lang="ts">\nasync function open(): Promise<void> {}\n${call}\n</script>\n\n<template>\n  <p />\n</template>\n`,
+      'web/src/app/App.vue',
+      '@typescript-eslint/no-floating-promises',
+    );
+  expect(await missing('open();')).toBe(1);
+  expect(await missing('await open();')).toBe(0);
+  expect(await missing('open().catch(console.error);')).toBe(0);
+});
+
+test('no real page has the name that eslint.config.js leaves out of the await check', () => {
+  expect(existsSync(resolve(cwd, 'web/src/pages/example/Example.vue'))).toBe(false);
 });

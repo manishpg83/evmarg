@@ -66,8 +66,8 @@ sees single words there. End the names of class lists in `class`. The top of
 `scripts/lint/no-text-in-components.ts` has the full list, what lint cannot see, and what to write
 instead when it refuses valid code.
 
-**Missing `await`.** Lint reports it in `.ts` files, but not in the scripts of `.vue` files. Reviewers
-look for it there.
+**Missing `await`.** Lint reports it in `.ts` files and in the scripts of `.vue` files, but not in
+their templates, such as `@click="save()"`.
 
 Test files sit beside the code and their names choose how they run:
 
