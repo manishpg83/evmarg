@@ -1,0 +1,10 @@
+{
+  "home": "pages/home/Home.vue",
+  "states": "pages/browse/States.vue",
+  "state": "pages/browse/State.vue",
+  "results": "pages/results/Results.vue",
+  "station": "pages/station/Station.vue",
+  "networks": "pages/networks/Networks.vue",
+  "about": "pages/about/About.vue",
+  "privacy": "pages/privacy/Privacy.vue"
+}

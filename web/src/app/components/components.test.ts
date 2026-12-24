@@ -1,0 +1,158 @@
+import { flushPromises } from '@vue/test-utils';
+import { expect, test, vi } from 'vitest';
+import { api, ApiError, type StationSummary } from '../api/client.ts';
+import { mockApi, openPart, setUpPageTests } from '../testing.ts';
+import BaseButton from './BaseButton.vue';
+import BaseMessage from './BaseMessage.vue';
+import ContactEmail from './ContactEmail.vue';
+import CoverageLabel from './CoverageLabel.vue';
+import DirectionsButton from './DirectionsButton.vue';
+import LoadFailure from './LoadFailure.vue';
+import LoadingBlocks from './LoadingBlocks.vue';
+import StationFacts from './StationFacts.vue';
+
+setUpPageTests();
+
+test('BaseButton is a link to a page, a link elsewhere, or a button', async () => {
+  const page = await openPart(BaseButton, { props: { to: { name: 'states' }, main: true } });
+  expect(page.part.element.tagName).toBe('A');
+  expect(page.part.attributes('href')).toBe('/states');
+  expect(page.part.classes()).toContain('main');
+  const elsewhere = await openPart(BaseButton, { props: { href: 'https://n1.example' } });
+  expect(elsewhere.part.attributes('href')).toBe('https://n1.example');
+  const { part } = await openPart(BaseButton, { props: { disabled: true } });
+  expect(part.element.tagName).toBe('BUTTON');
+  expect(part.attributes()).toMatchObject({ type: 'button', disabled: '' });
+});
+
+test('only an error is announced by itself', async () => {
+  const error = await openPart(BaseMessage, { props: { kind: 'error' } });
+  expect(error.part.attributes('role')).toBe('alert');
+  const warning = await openPart(BaseMessage, { props: { kind: 'warning' } });
+  expect(warning.part.attributes('role')).toBeUndefined();
+});
+
+test.each([
+  [{ status: 'verified' }, 'Verified'],
+  [{ status: 'verified', verifiedOn: '2026-12-15' }, 'Verified on 15 December 2026'],
+  [{ status: 'partly_covered' }, 'Partly covered'],
+  [{ status: 'not_covered' }, 'Not yet covered'],
+  // A status that a later API may send
+  [{ status: 'being_checked' }, 'Not yet covered'],
+  [{ status: 'being_checked', verifiedOn: '2026-12-15' }, 'Not yet covered'],
+])('CoverageLabel says %o in words, with an icon', async (props, words) => {
+  const { part } = await openPart(CoverageLabel, { props });
+  expect(part.text()).toBe(words);
+  expect(part.findAll('svg[aria-hidden=true] > *').length).toBeGreaterThan(0);
+});
+
+test('LoadingBlocks says what is loading', async () => {
+  const { part } = await openPart(LoadingBlocks, { props: { label: 'Loading areas', count: 2 } });
+  expect(part.get('[role=status]').text()).toBe('Loading areas');
+  expect(part.findAll('.block')).toHaveLength(2);
+});
+
+test.each([
+  [new ApiError('offline'), 'You appear to be offline.'],
+  [new ApiError('rate_limited', 429), 'Too many requests in a short time. Try again shortly.'],
+  [new ApiError('internal_error', 500, { message: 'SQL' }), 'No areas'],
+  [new ApiError('invalid_request', 400, { badAddress: true }), 'Page not found'],
+])('LoadFailure explains %s and offers to try again', async (error, words) => {
+  const { part } = await openPart(LoadFailure, { props: { error, failedText: 'No areas' } });
+  expect(part.get('[role=alert]').text()).toBe(words);
+  await part.get('button').trigger('click');
+  expect(part.emitted('retry')).toHaveLength(1);
+});
+
+test('ContactEmail opens a new email with the subject', async () => {
+  const { part } = await openPart(ContactEmail, {
+    props: { subject: 'Test station T1 (station ID T1)' },
+  });
+  await vi.waitFor(() => expect(part.text()).toBe('contact@evmarg.example'));
+  const link = new URL(part.attributes('href')!);
+  expect(link.pathname).toBe('contact@evmarg.example');
+  // Email programs do not read "+" as a space.
+  expect(link.search).not.toContain('+');
+  expect(link.searchParams.get('subject')).toBe('Test station T1 (station ID T1)');
+});
+
+test('ContactEmail shows the placeholder as text while no address is set', async () => {
+  const { part } = await openPart(ContactEmail, { mock: ['no-email'] });
+  await vi.waitFor(() => expect(part.text()).toBe('[CONTACT EMAIL NOT YET SUPPLIED]'));
+  expect(part.element.tagName).toBe('B');
+});
+
+test('ContactEmail does not show the placeholder when loading fails', async () => {
+  const { part } = await openPart(ContactEmail, { mock: ['server-error'] });
+  await vi.waitFor(() => expect(part.text()).toContain('We could not load the email address.'));
+  mockApi.play();
+  await part.get('button').trigger('click');
+  await vi.waitFor(() => expect(part.text()).toBe('contact@evmarg.example'));
+});
+
+test('DirectionsButton opens the map with the coordinates and counts the press', async () => {
+  const station = { name: 'Test station T1', lat: 0.01, lon: -0.5 };
+  const { part } = await openPart(DirectionsButton, { props: { station } });
+  expect(part.text()).toBe('Directions');
+  expect(part.attributes()).toMatchObject({
+    href: 'https://www.google.com/maps/dir/?api=1&destination=0.01%2C-0.5',
+    'aria-label': 'Directions to Test station T1',
+    target: '_blank',
+    rel: 'noopener noreferrer',
+  });
+  part.element.addEventListener('click', (event: Event) => event.preventDefault());
+  await part.trigger('click');
+  await flushPromises();
+  expect(mockApi.requests.map(({ body }) => body)).toEqual([{ type: 'directions_pressed' }]);
+});
+
+const filters = {
+  connectorTypes: [],
+  networks: [],
+  minPowerKw: null,
+  hideOutOfService: false,
+  includeLightVehicle: true,
+};
+async function facts(id: string, change: Partial<StationSummary> = {}): Promise<string[]> {
+  mockApi.play('unchecked');
+  const { stations } = await api.search({
+    intent: 'new',
+    origin: { kind: 'device', lat: 0, lon: 0 },
+    radiusKm: 50,
+    filters,
+  });
+  const station = { ...stations.find((one) => one.id === id)!, ...change };
+  const { part } = await openPart(StationFacts, { mock: ['unchecked'], props: { station } });
+  return part.findAll('p').map((line) => line.text());
+}
+
+test('StationFacts gives the wording of the reference stations', async () => {
+  const operational = 'Operational at last check. No live status';
+  const old = 'This information may be out of date';
+  expect(await facts('T1')).toEqual(['Network N1', 'CCS2, Type 2, up to 50 kW', operational]);
+  expect(await facts('T2')).toEqual(['Network N2', 'Type 2, up to 22 kW', operational, old]);
+  expect(await facts('T3')).toContain('Out of service at last check. No live status');
+  expect(await facts('T4')).toEqual([
+    'Network N3',
+    'Type 2, power not known',
+    'Status unknown. No live status',
+    'Not checked by EVMarg. Reported by F1',
+    'Date last confirmed: not known',
+    old,
+  ]);
+  expect(await facts('T7')).toContain('Two- and three-wheelers only');
+  expect(await facts('T7')).toContain('LECCS, up to 3.3 kW');
+  expect(await facts('T8')).toContain('May not suit cars. Check the connector');
+  expect(await facts('T9')).toContain('NH-T, towards Test City only');
+});
+
+test('StationFacts copes with a missing network and other roads', async () => {
+  expect((await facts('T1', { network: null }))[0]).toBe('Network not known');
+  const road = { name: 'NH-48', towards: null };
+  expect(await facts('T9', { road: { ...road, direction: 'both' } })).toContain(
+    'NH-48, both directions',
+  );
+  expect(await facts('T9', { road: { ...road, direction: 'unknown' } })).toContain(
+    'NH-48, direction not known',
+  );
+});

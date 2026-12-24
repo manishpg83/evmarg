@@ -1,4 +1,81 @@
 {
   "name": "EVMarg",
-  "beingBuilt": "यह साइट बनाई जा रही है।"
+  "brandStart": "EV",
+  "brandEnd": "Marg",
+  "pageTitle": "{page} - EVMarg",
+  "skipToContent": "सीधे मुख्य सामग्री पर जाएँ",
+  "loadingPage": "पेज लोड हो रहा है",
+  "tryAgain": "फिर से कोशिश करें",
+  "findCharger": "चार्जर खोजें",
+  "browseByState": "राज्य के अनुसार देखें",
+  "mainMenu": "मुख्य मेन्यू",
+  "footerMenu": "EVMarg के बारे में और जानकारी",
+  "links": {
+    "about": "डेटा के बारे में",
+    "networks": "हमारे शामिल किए गए नेटवर्क",
+    "states": "राज्य के अनुसार देखें",
+    "privacy": "गोपनीयता"
+  },
+  "titles": {
+    "home": "अपनी इलेक्ट्रिक कार के लिए चार्जर खोजें",
+    "search": "खोज के नतीजे",
+    "states": "राज्य के अनुसार देखें",
+    "state": "राज्य के अनुसार देखें",
+    "area": "इस क्षेत्र के चार्जर",
+    "station": "स्टेशन की जानकारी",
+    "networks": "हमारे शामिल किए गए नेटवर्क",
+    "about": "डेटा के बारे में",
+    "privacy": "गोपनीयता",
+    "notFound": "पेज नहीं मिला"
+  },
+  "notFound": {
+    "title": "पेज नहीं मिला",
+    "text": "इस वेब पते पर हमारा कोई पेज नहीं है। पता जाँचें, या इनमें से किसी एक से शुरू करें।"
+  },
+  "notBuilt": {
+    "title": "यह पेज बनाया जा रहा है"
+  },
+  "failure": {
+    "offline": "लगता है कि आप ऑफ़लाइन हैं।",
+    "limit": "थोड़े समय में बहुत ज़्यादा अनुरोध हुए। थोड़ी देर बाद फिर से कोशिश करें।",
+    "failed": "हमारी तरफ़ से कुछ गड़बड़ी हुई। थोड़ी देर में फिर से कोशिश करें।",
+    "page": "हम यह पेज नहीं खोल सके। थोड़ी देर में फिर से कोशिश करें।"
+  },
+  "coverage": {
+    "verified": "जाँचा गया",
+    "verifiedOn": "{date} को जाँचा गया",
+    "partlyCovered": "आंशिक रूप से शामिल",
+    "notCovered": "अभी शामिल नहीं"
+  },
+  "contact": {
+    "notSupplied": "[संपर्क ईमेल अभी नहीं दिया गया है]",
+    "loading": "ईमेल पता लोड हो रहा है",
+    "failed": "हम ईमेल पता लोड नहीं कर सके।"
+  },
+  "station": {
+    "directions": "रास्ता देखें",
+    "directionsTo": "{station} तक का रास्ता देखें",
+    "network": "नेटवर्क {network}",
+    "networkNotKnown": "नेटवर्क की जानकारी नहीं है",
+    "connectorsAndPower": "{connectors}, {power}",
+    "powerUpTo": "{kw} kW तक",
+    "powerNotKnown": "पावर की जानकारी नहीं है",
+    "power": "{kw} kW",
+    "notKnown": "जानकारी नहीं है",
+    "operational": "पिछली जाँच में चालू था। लाइव स्थिति उपलब्ध नहीं है",
+    "outOfService": "पिछली जाँच में {status}। लाइव स्थिति उपलब्ध नहीं है",
+    "outOfServiceStatus": "बंद था",
+    "statusUnknown": "स्थिति की जानकारी नहीं है। लाइव स्थिति उपलब्ध नहीं है",
+    "roadTowards": "{road}, केवल {place} की ओर",
+    "roadBoth": "{road}, दोनों दिशाएँ",
+    "roadUnknown": "{road}, दिशा की जानकारी नहीं है",
+    "lightVehiclesOnly": "केवल दोपहिया और तिपहिया वाहनों के लिए",
+    "mayNotSuitCars": "शायद कारों के लिए सही न हो। कनेक्टर जाँचें",
+    "notChecked": "EVMarg ने इसकी जाँच नहीं की है। {source} से मिली जानकारी",
+    "outOfDate": "यह जानकारी पुरानी हो सकती है",
+    "checkedInPerson": "{date} को मौके पर जाकर जाँचा गया",
+    "confirmedByOperator": "{date} को ऑपरेटर ने पुष्टि की",
+    "updatedBySource": "इसके स्रोत ने {date} को अपडेट किया",
+    "dateNotKnown": "पिछली पुष्टि की तारीख: जानकारी नहीं है"
+  }
 }

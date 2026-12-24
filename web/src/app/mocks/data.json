@@ -1,0 +1,257 @@
+{
+  "contactEmail": "contact@evmarg.example",
+  "map": {
+    "tilesUrl": "/tiles/region-20261222.pmtiles",
+    "minZoom": 7,
+    "maxZoom": 15,
+    "bounds": [-0.6, -2.1, 0.6, 5.4],
+    "credits": [
+      { "text": "© OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright" },
+      { "text": "Protomaps", "url": "https://protomaps.com" }
+    ]
+  },
+  "states": [
+    { "slug": "test-state", "name": "Test State", "south": -2, "north": 0.8 },
+    { "slug": "test-state-2", "name": "Test State 2", "south": 4.9, "north": 5.3 }
+  ],
+  "areas": [
+    {
+      "state": "test-state",
+      "slug": "test-city",
+      "name": "Test City",
+      "type": "city",
+      "status": "verified",
+      "verifiedOn": "2026-12-15",
+      "south": -0.05,
+      "north": 0.25,
+      "centre": { "lat": 0, "lon": 0, "label": "City centre" }
+    },
+    {
+      "state": "test-state",
+      "slug": "test-town",
+      "name": "Test Town",
+      "type": "city",
+      "status": "not_covered",
+      "verifiedOn": null,
+      "south": -1.05,
+      "north": -0.95,
+      "centre": { "lat": -1, "lon": 0, "label": "Town centre" }
+    },
+    {
+      "state": "test-state",
+      "slug": "test-highway",
+      "name": "Test Highway",
+      "type": "highway",
+      "status": "partly_covered",
+      "verifiedOn": null,
+      "south": 0.25,
+      "north": 0.45,
+      "centre": { "lat": 0.25, "lon": 0, "label": "Test City end" }
+    },
+    {
+      "state": "test-state-2",
+      "slug": "test-city-2",
+      "name": "Test City 2",
+      "type": "city",
+      "status": "verified",
+      "verifiedOn": "2026-12-15",
+      "south": 5,
+      "north": 5.2,
+      "centre": { "lat": 5.1, "lon": 0, "label": "City centre" }
+    }
+  ],
+  "networks": [
+    { "slug": "n1", "name": "N1", "phone": "1800 000 0001", "website": "https://n1.example" },
+    { "slug": "n2", "name": "N2", "phone": null, "website": "https://n2.example" },
+    { "slug": "n3", "name": "N3", "phone": null, "website": null }
+  ],
+  "connectorTypes": [
+    { "code": "CCS2", "label": "CCS2", "vehicleGroup": "car" },
+    { "code": "LECCS", "label": "LECCS", "vehicleGroup": "light" },
+    { "code": "TYPE_2", "label": "Type 2", "vehicleGroup": "car" },
+    { "code": "OTHER", "label": "Other", "vehicleGroup": "unclear" }
+  ],
+  "stations": [
+    {
+      "id": "T1",
+      "lat": 0.01,
+      "network": "n1",
+      "connectors": [
+        ["CCS2", 50, 2],
+        ["TYPE_2", 7, 1]
+      ],
+      "daysAgo": 10,
+      "operator": "Test Operator Ltd",
+      "openingHours": "6 am to 11 pm",
+      "price": "₹18 per kWh",
+      "findingNote": "Basement 2, ask security"
+    },
+    {
+      "id": "T2",
+      "lat": 0.04,
+      "network": "n2",
+      "connectors": [["TYPE_2", 22, 2]],
+      "daysAgo": 200,
+      "access": "customers_only"
+    },
+    {
+      "id": "T3",
+      "lat": 0.08,
+      "network": "n1",
+      "connectors": [["CCS2", 100, 1]],
+      "status": "out_of_service",
+      "daysAgo": 30
+    },
+    {
+      "id": "T4",
+      "lat": 0.085,
+      "network": "n3",
+      "connectors": [["TYPE_2", null, 1]],
+      "status": "unknown",
+      "daysAgo": null,
+      "unchecked": true
+    },
+    {
+      "id": "T5",
+      "lat": 0.2,
+      "network": "n2",
+      "connectors": [["CCS2", 150, 4]],
+      "daysAgo": 5
+    },
+    {
+      "id": "T7",
+      "lat": 0.027,
+      "network": "n3",
+      "connectors": [["LECCS", 3.3, 2]],
+      "daysAgo": 5
+    },
+    {
+      "id": "T8",
+      "lat": 0.06,
+      "network": "n2",
+      "connectors": [["OTHER", 15, 1]],
+      "daysAgo": 20
+    },
+    {
+      "id": "T9",
+      "lat": 0.42,
+      "network": "n1",
+      "connectors": [["CCS2", 60, 2]],
+      "daysAgo": 15,
+      "access": "paid_entry",
+      "road": { "name": "NH-T", "direction": "towards", "towards": "Test City" }
+    },
+    {
+      "id": "G1",
+      "lat": 5.11,
+      "network": "n1",
+      "connectors": [["CCS2", 60, 2]],
+      "daysAgo": 10
+    },
+    {
+      "id": "D4",
+      "lat": 0.011,
+      "network": null,
+      "connectors": [["CCS2", null, 2]],
+      "daysAgo": 10,
+      "confirmedBy": "operator",
+      "onlyByAddress": true
+    },
+    {
+      "id": "D5",
+      "lat": 0.012,
+      "network": "n1",
+      "connectors": [["CCS2", 50, 1]],
+      "daysAgo": 10,
+      "findingNote": "Enter by the north gate, take the ramp to Basement 2 and turn left. The charger is behind pillar 14, near the main lift.",
+      "onlyByAddress": true
+    }
+  ],
+  "places": [
+    {
+      "id": "test-city",
+      "name": "Test City",
+      "context": "Test State",
+      "state": "test-state",
+      "covered": true,
+      "lat": 0
+    },
+    {
+      "id": "test-town",
+      "name": "Test Town",
+      "context": "Test State",
+      "state": "test-state",
+      "covered": false,
+      "lat": -1
+    },
+    {
+      "id": "test-village",
+      "name": "Test Village",
+      "context": "Test State",
+      "state": "test-state",
+      "covered": false,
+      "lat": 0.6
+    },
+    {
+      "id": "test-city-2",
+      "name": "Test City 2",
+      "context": "Test State 2",
+      "state": "test-state-2",
+      "covered": true,
+      "lat": 5.1
+    }
+  ],
+  "aboutData": {
+    "listUpdatedOn": "2026-12-18",
+    "placeListUrl": "/data/places.csv",
+    "sources": [
+      {
+        "name": "EVMarg station list",
+        "use": "stations",
+        "creditText": "Our own checks, and details given by operators with permission to publish",
+        "url": null,
+        "licenceName": null,
+        "licenceUrl": null
+      },
+      {
+        "name": "Open Charge Map",
+        "use": "leads",
+        "creditText": "[Wording to be confirmed]",
+        "url": "https://openchargemap.org/",
+        "licenceName": "CC BY 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by/4.0/"
+      },
+      {
+        "name": "OpenStreetMap",
+        "use": "map_and_places",
+        "creditText": "© OpenStreetMap contributors",
+        "url": "https://www.openstreetmap.org/copyright",
+        "licenceName": "ODbL 1.0",
+        "licenceUrl": "https://opendatacommons.org/licenses/odbl/1-0/"
+      }
+    ]
+  },
+  "ownSource": "EVMarg station list",
+  "uncheckedSource": {
+    "name": "F1",
+    "licenceName": "Test licence 1.0",
+    "licenceUrl": "https://f1.example/licence"
+  },
+  "errors": {
+    "invalid_request": [400, "Some values are not valid."],
+    "state_not_found": [404, "State not found."],
+    "area_not_found": [404, "Area not found."],
+    "place_not_found": [404, "Place not found."],
+    "station_not_listed": [404, "This station is not listed."],
+    "body_too_large": [413, "The request is too large."],
+    "unsupported_media_type": [415, "Send application/json."],
+    "rate_limited": [429, "Too many requests. Try again shortly."],
+    "internal_error": [500, "Something went wrong."],
+    "place_search_unavailable": [503, "Place search is unavailable."]
+  },
+  "texts": {
+    "stationName": "Test station {id}",
+    "address": "Plot {id}, Test Road, {area} 000000",
+    "sampleName": "Sample row {n}"
+  }
+}
