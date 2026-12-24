@@ -7,3 +7,19 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# Installed and generated
+node_modules/
+dist/
+/release/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+*.log
+
+# Map file for local use (web/.tiles/region-<date>.pmtiles)
+/web/.tiles/
+
+# Personal settings
+.claude/settings.local.json

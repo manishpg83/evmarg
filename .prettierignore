@@ -1,0 +1,21 @@
+# Not ours to format
+.agency/
+.claude/
+AGENCY-README.md
+brand/
+docs/
+package-lock.json
+
+# Generated
+dist/
+release/
+coverage/
+test-results/
+playwright-report/
+api/src/contract/
+web/src/contract/
+web/public/mockServiceWorker.js
+
+# Data, checked by the import and geo commands
+data/**/*.geojson
+data/**/*.json

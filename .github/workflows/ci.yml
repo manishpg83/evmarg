@@ -1,0 +1,88 @@
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        # The version is for people. Docker uses only the digest, so change both together.
+        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        env:
+          # Lives only for this job and holds only test data, so it has no password.
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: evmarg_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:5432/evmarg_dev
+      TEST_DATABASE_URL: postgresql://postgres@localhost:5432/evmarg_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Contract is valid and its types are up to date
+        run: npm run contract:check
+      - name: Type check
+        run: npm run typecheck
+      - name: Shell scripts
+        run: git ls-files -z '*.sh' | xargs -0 -r shellcheck --severity=error
+      - name: Tests
+        run: npm test
+
+      # The steps with "if" show as skipped until the task that builds them adds its files.
+      - name: Migrations up, down and up (T3)
+        if: hashFiles('api/migrations/*.sql') != ''
+        run: npm run test:migrations
+      - name: API answers match the contract (T10)
+        if: hashFiles('api/src/**/*.contract.test.ts') != ''
+        run: npm run test:contract
+
+      - name: Build
+        run: npm run build
+      - name: Dependency audit
+        run: npm audit --audit-level=moderate
+
+      - name: Browser tests (T13)
+        if: hashFiles('e2e/tests/**/*.spec.ts') != ''
+        run: |
+          npx playwright install --with-deps chromium firefox webkit
+          createdb -h localhost -U postgres evmarg_dev
+          npm run db:migrate
+          npm run db:seed:reference
+          npm run test:e2e
+
+      - name: Pack the release
+        if: github.ref == 'refs/heads/main'
+        run: npm run release:build
+      - name: Keep the release
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-${{ github.sha }}
+          path: release/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14

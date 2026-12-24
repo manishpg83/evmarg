@@ -1,0 +1,61 @@
+{
+  "name": "evmarg",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.11 <25",
+    "npm": ">=11"
+  },
+  "workspaces": [
+    "api",
+    "web",
+    "e2e"
+  ],
+  "scripts": {
+    "dev": "concurrently --names api,web --prefix-colors blue,green \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev -w api",
+    "dev:web": "npm run dev -w web",
+    "dev:mocks": "npm run dev:mocks -w web",
+    "evmarg": "node api/src/evmarg.ts",
+    "db:migrate": "node api/src/migrate.ts up",
+    "db:seed:reference": "node api/src/db/seed-reference.ts",
+    "lint": "eslint --max-warnings 0 . && prettier --check . && node scripts/check-line-endings.ts",
+    "format": "prettier --write .",
+    "typecheck": "tsc -p tsconfig.json && tsc -p api/tsconfig.json && vue-tsc -p web/tsconfig.json && tsc -p e2e/tsconfig.json",
+    "test": "vitest run --project tools --project api --project web --project db",
+    "test:unit": "vitest run --project tools --project api --project web",
+    "test:db": "vitest run --project db",
+    "test:migrations": "node api/src/migrate.ts test",
+    "test:contract": "npm run contract:check && node scripts/test-contract.ts",
+    "test:e2e": "npm run test:e2e -w e2e",
+    "test:speed": "npm run test:speed -w e2e",
+    "test:load": "npm run test:load -w e2e",
+    "build": "npm run build -w api && npm run build -w web",
+    "contract:types": "node scripts/contract.ts write",
+    "contract:check": "node scripts/contract.ts check",
+    "release:build": "node scripts/build-release.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@seriousme/openapi-schema-validator": "2.12.0",
+    "@types/node": "24.19.5",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "concurrently": "10.1.0",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "eslint-plugin-vue": "10.14.0",
+    "globals": "17.15.1",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2",
+    "vue-eslint-parser": "10.5.1",
+    "yaml": "2.9.1"
+  },
+  "overrides": {
+    "js-beautify": "1.14.8"
+  }
+}

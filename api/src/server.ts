@@ -1,0 +1,26 @@
+// Entry point 1: the HTTP API. Routes belong in http/.
+import { createPool } from './db/pool.ts';
+import { apiPort, databaseUrl, loadEnv, SettingError } from './env.ts';
+import { buildApp } from './http/index.ts';
+
+async function main(): Promise<void> {
+  loadEnv();
+  const port = apiPort();
+  const pool = createPool(databaseUrl());
+  const app = buildApp({ pool });
+
+  const stop = async (): Promise<void> => {
+    await app.close();
+    await pool.end();
+  };
+  process.once('SIGTERM', () => void stop());
+  process.once('SIGINT', () => void stop());
+
+  // Only this computer can connect. nginx passes on requests from outside.
+  await app.listen({ host: '127.0.0.1', port });
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof SettingError ? `API not started. ${error.message}` : error);
+  process.exit(1);
+});
