@@ -1,0 +1,32 @@
+{
+  "label": "Map of results",
+  "canvas": "Map. Move it with the arrow keys, zoom with plus and minus",
+  "loading": "Loading the map",
+  "incomplete": "Some of the map could not be loaded.",
+  "yourLocation": "Your location",
+  "stations": "{count} station | {count} stations",
+  "popup": "Chosen on the map",
+  "close": "Close",
+  "details": "Station details",
+  "detailsOf": "Station details of {station}",
+  "zoomWithCtrl": "Hold Ctrl and scroll to zoom the map",
+  "zoomWithCommand": "Hold ⌘ and scroll to zoom the map",
+  "moveWithTwoFingers": "Use two fingers to move the map",
+  "move": {
+    "label": "Move the map",
+    "left": "Move left",
+    "up": "Move up",
+    "down": "Move down",
+    "right": "Move right"
+  },
+  "zoom": {
+    "label": "Zoom the map",
+    "in": "Zoom in",
+    "out": "Zoom out"
+  },
+  "unavailable": {
+    "title": "Map unavailable",
+    "text": "Use the list to compare stations and get directions.",
+    "notice": "The map is unavailable. The list, filters and directions still work."
+  }
+}
