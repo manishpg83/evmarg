@@ -1,105 +1,69 @@
-import { STATUS_CODES, type ServerResponse } from 'node:http';
-import type { Socket } from 'node:net';
-import type { SchemaError } from '../contract/types.ts';
-import Fastify, {
-  LogController,
-  type FastifyError,
-  type FastifyInstance,
-  type FastifyReply,
-  type FastifyRequest,
-} from 'fastify';
 import type { Pool } from 'pg';
+import Fastify, { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
+import {
+  coveredStates,
+  getAboutData,
+  getFilters,
+  getNetworks,
+  getSettings,
+  getState,
+  getStation,
+} from '../db/lists.ts';
+import { searchPlaces } from '../db/places.ts';
+import { search } from '../db/search.ts';
+import { createStatesCache } from '../db/states.ts';
+import { addTotals } from '../db/totals.ts';
+import { dateInIndia } from '../domain/dates.ts';
+import {
+  allowedMethods,
+  checkEvent,
+  checkParameter,
+  checkPlaceText,
+  checkSearch,
+} from './contract.ts';
+import { watched } from './database.ts';
+import {
+  answerError,
+  answerUnreadable,
+  forLog,
+  newRequestId,
+  Refused,
+  sendError,
+} from './errors.ts';
+import { clientOf, createLimit } from './limits.ts';
+import { map } from './map.ts';
+import { createTotalsWriter } from './totals.ts';
 
 export interface HttpOptions {
   pool: Pool;
-  /** Off in tests. */
-  log?: boolean;
+  /** Off in tests, or a place to write to. */
+  log?: boolean | { write(line: string): void };
+  /** For tests: today in India. */
+  today?: () => string;
+  /** For tests: the clock of the rate limits, in milliseconds. */
+  now?: () => number;
 }
 
-const messages = {
-  invalid_request: 'Some values are not valid.',
-  route_not_found: 'Not found.',
-  body_too_large: 'The request is too large.',
-  unsupported_media_type: 'Send application/json.',
-  internal_error: 'Something went wrong.',
-  service_unavailable: 'The service is unavailable.',
-} as const;
+const base = '/api/v1';
+const health = `${base}/health`;
+const loopback = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
-type ErrorCode = keyof typeof messages;
-
-const newRequestId = (): string => crypto.randomUUID().slice(0, 8);
-
-const errorBody = (code: ErrorCode, requestId: string): SchemaError => ({
-  error: { code, message: messages[code], fields: [], requestId },
-});
-
-function sendError(reply: FastifyReply, status: number, code: ErrorCode): FastifyReply {
-  const { id } = reply.request;
-  return reply
-    .status(status)
-    .headers({ 'Cache-Control': 'no-store', 'X-Request-Id': id })
-    .send(errorBody(code, id));
-}
-
-function answerError(
-  // Code can also throw undefined.
-  error: FastifyError | undefined,
-  request: FastifyRequest,
-  reply: FastifyReply,
-): void {
-  const status = error?.statusCode ?? 500;
-  if (status === 413) sendError(reply, 413, 'body_too_large');
-  else if (status === 415) sendError(reply, 415, 'unsupported_media_type');
-  else if (status < 500) sendError(reply, 400, 'invalid_request');
-  else {
-    request.log.error({ stack: error?.stack }, 'internal_error');
-    sendError(reply, 500, 'internal_error');
-  }
-}
-
-const unreadable: Record<string, number> = {
-  ERR_HTTP_REQUEST_TIMEOUT: 408,
-  HPE_CHUNK_EXTENSIONS_OVERFLOW: 413,
-  HPE_HEADER_OVERFLOW: 431,
-};
-
-/**
- * Answers what Node cannot read as a request, such as an address that is too long. There is no
- * request or reply yet, so the answer is written by hand. The error holds the address: never log it.
- */
-function answerUnreadable(error: NodeJS.ErrnoException, socket: Socket): void {
-  // Node keeps the answer it is sending here, and looks at it in the same way. When a part of that
-  // answer has gone out, a second one would land inside it.
-  const { _httpMessage: current } = socket as Socket & { _httpMessage?: ServerResponse | null };
-  if (error.code !== 'ECONNRESET' && socket.writable && !current?.headersSent) {
-    const status = unreadable[error.code ?? ''] ?? 400;
-    const id = newRequestId();
-    const body = JSON.stringify(
-      errorBody(status === 413 ? 'body_too_large' : 'invalid_request', id),
-    );
-    const head = [
-      `HTTP/1.1 ${status} ${STATUS_CODES[status]}`,
-      'Connection: close',
-      'Cache-Control: no-store',
-      'Content-Type: application/json; charset=utf-8',
-      `Content-Length: ${Buffer.byteLength(body)}`,
-      `X-Request-Id: ${id}`,
-    ];
-    socket.write(`${head.join('\r\n')}\r\n\r\n${body}`);
-  }
-  socket.destroy();
-}
-
-/** Builds the API without listening. api/src/server.ts calls it. Task T10 owns this folder. */
-export function buildApp({ pool, log = true }: HttpOptions): FastifyInstance {
+/** Builds the API without listening. api/src/server.ts calls it. */
+export function buildApp({
+  pool,
+  log = true,
+  today = dateInIndia,
+  now,
+}: HttpOptions): FastifyInstance {
   const app = Fastify({
     bodyLimit: 8 * 1024,
+    // nginx runs on this server and puts the visitor's address in X-Forwarded-For. Only what nginx
+    // itself wrote there counts, which is the last address.
+    trustProxy: (address, hop) => hop === 0 && loopback.has(address),
     // The default line of each request holds the address and the path, which must not be logged.
     logController: new LogController({ disableRequestLogging: true }),
     genReqId: newRequestId,
-    logger: log && { level: 'info' },
-    // Fastify removes unknown fields by default. The contract refuses them.
-    ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
+    logger: log && { level: 'info', ...(log !== true && { stream: log }) },
     // Fastify and Node answer some requests themselves, without the error body of the contract.
     frameworkErrors: answerError,
     clientErrorHandler: answerUnreadable,
@@ -112,24 +76,103 @@ export function buildApp({ pool, log = true }: HttpOptions): FastifyInstance {
   app.server.on('checkExpectation', (request, response) => {
     app.server.emit('request', request, response);
   });
-
-  app.addHook('onRequest', async (request, reply) => {
-    reply.header('X-Request-Id', request.id);
-    if (request.raw.httpVersion === '1.1' && request.headers.host === undefined) {
-      return sendError(reply, 400, 'invalid_request');
-    }
-  });
-  app.setNotFoundHandler((_request, reply) => sendError(reply, 404, 'route_not_found'));
+  // Fastify also reads plain text by default. The contract refuses it with 415.
+  app.removeContentTypeParser('text/plain');
   app.setErrorHandler(answerError);
 
-  app.get('/api/v1/health', async (request, reply) => {
-    try {
-      await pool.query('SELECT 1');
-    } catch (error) {
-      request.log.error({ stack: (error as Error).stack }, 'service_unavailable');
-      return sendError(reply, 503, 'service_unavailable');
+  const db = watched(pool);
+  const states = createStatesCache(db);
+  const totals = createTotalsWriter(db, (error) =>
+    app.log.error(forLog(error), 'totals_not_saved'),
+  );
+  app.addHook('onClose', () => totals.finish());
+
+  const getLimit = createLimit(300, now);
+  const postLimits = new Map([
+    [`${base}/searches`, createLimit(60, now)],
+    [`${base}/places/search`, createLimit(120, now)],
+    [`${base}/events`, createLimit(120, now)],
+  ]);
+  const limitOf = ({ method, routeOptions }: FastifyRequest) => {
+    if (method === 'GET' || method === 'HEAD') return getLimit;
+    return method === 'POST' ? postLimits.get(routeOptions.url ?? '') : undefined;
+  };
+
+  // This runs before the body is read, so that invalid requests count too and cost little.
+  app.addHook('onRequest', async (request, reply) => {
+    reply.headers({ 'X-Request-Id': request.id, 'Cache-Control': 'no-store' });
+    const wait = limitOf(request)?.(clientOf(request.ip)) ?? 0;
+    if (wait > 0) {
+      totals.add(today(), [{ metric: 'request_refused', bucket: 'all' }]);
+      return sendError(reply.header('Retry-After', wait), 'rate_limited');
     }
-    return reply.header('Cache-Control', 'no-store').send({ status: 'ok' });
+    if (request.raw.httpVersion === '1.1' && request.headers.host === undefined) {
+      return sendError(reply, 'invalid_request');
+    }
+    if (request.is404) {
+      const allow = allowedMethods(request.url);
+      if (allow === undefined) return sendError(reply, 'route_not_found');
+      return sendError(reply.header('Allow', allow), 'method_not_allowed');
+    }
+    // The contract gives /health no 400. The name is not repeated: it could be a place (AC-37).
+    if (Object.keys(request.query as object).length > 0 && request.routeOptions.url !== health) {
+      throw new Refused([{ path: 'query', problem: 'must be empty' }]);
+    }
+  });
+
+  app.get(health, async (request, reply) => {
+    try {
+      await db.query('SELECT 1');
+    } catch (error) {
+      request.log.error(forLog(error), 'service_unavailable');
+      return sendError(reply, 'service_unavailable');
+    }
+    return { status: 'ok' };
+  });
+
+  const get = (path: string, answer: (params: Record<string, unknown>) => Promise<object>) =>
+    app.get(base + path, async (request, reply) => {
+      const body = await answer(request.params as Record<string, unknown>);
+      return reply.header('Cache-Control', 'public, max-age=60').send(body);
+    });
+
+  get('/site', async () => {
+    const [held, { contactEmail, mapOn }] = await Promise.all([states(), getSettings(db)]);
+    return { states: coveredStates(held), contactEmail, map: mapOn ? map : null };
+  });
+  get('/states/:state', async (params) => {
+    const slug = checkParameter('state', params.state);
+    return getState(db, await states(), today(), slug);
+  });
+  get('/filters', () => getFilters(db, today()));
+  get('/networks', async () => getNetworks(db, await states(), today()));
+  get('/about-data', () => getAboutData(db));
+  get('/stations/:stationId', async (params) =>
+    getStation(db, today(), checkParameter('stationId', params.stationId)),
+  );
+
+  const post = (path: string, answer: (body: unknown) => Promise<object | undefined>) =>
+    app.post(base + path, async (request, reply) => {
+      // Fastify lets a request without a body and without a type through.
+      if (request.body === undefined) return sendError(reply, 'unsupported_media_type');
+      const body = await answer(request.body);
+      return body === undefined ? reply.status(204).send() : reply.send(body);
+    });
+
+  post('/searches', async (body) => {
+    const request = checkSearch(body);
+    const day = today();
+    const found = await search(db, await states(), day, request);
+    totals.add(day, found.totals);
+    return found.result;
+  });
+  post('/places/search', async (body) => {
+    const text = checkPlaceText(body);
+    return { places: await searchPlaces(db, await states(), text) };
+  });
+  post('/events', async (body) => {
+    await addTotals(db, today(), [{ metric: checkEvent(body), bucket: 'all' }]);
+    return undefined;
   });
 
   return app;
