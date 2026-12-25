@@ -7,7 +7,8 @@ CREATE TABLE station (
   public_id text NOT NULL UNIQUE CHECK (public_id ~ '^[A-Z0-9-]{1,20}$'),
   area_id int NOT NULL REFERENCES area,
   -- False when a boundary changed and no area holds the station any more. It is then not visible
-  -- (BR-5), and area_id is the area it was in last. reassignStations() keeps this right.
+  -- (BR-5), and area_id is the area it was in last. reassignStations() and saveStation() keep this
+  -- right.
   in_area boolean NOT NULL DEFAULT true,
   hidden_at timestamptz,
   hidden_reason text,

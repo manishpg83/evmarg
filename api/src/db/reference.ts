@@ -126,6 +126,9 @@ function refuseInProduction(): void {
  */
 async function refuseOtherData(client: PoolClient): Promise<void> {
   refuseInProduction();
+  // Nobody else can write until the load ends, so what is checked here is all that gets deleted.
+  // Reading goes on.
+  await client.query(`LOCK TABLE ${emptied.join(', ')}, source IN SHARE ROW EXCLUSIVE MODE`);
   const { rows: marks } = await client.query<{ value: string }>(
     'SELECT value FROM app_setting WHERE name = $1',
     [marker],
@@ -277,13 +280,15 @@ async function replaceAll(client: PoolClient, today: string): Promise<void> {
   // connector_type and two sources come from the migrations and stay. Not TRUNCATE: it makes new
   // files for every table, which takes seconds on Windows, and tests call this before each case.
   for (const table of emptied) await client.query(`DELETE FROM ${table}`);
-  // IDs start at 1 again, so that a failing test shows the same IDs on every run.
-  await client.query(
-    `SELECT setval(pg_get_serial_sequence(name, 'id'), 1, false) FROM unnest($1::text[]) AS name
+  // IDs start at 1 again, so that a failing test shows the same IDs on every run. Not setval(): a
+  // load that fails would not undo it, and the old rows would still have those IDs.
+  const { rows: counters } = await client.query<{ name: string }>(
+    `SELECT pg_get_serial_sequence(name, 'id') AS name FROM unnest($1::text[]) AS name
      WHERE EXISTS (SELECT 1 FROM pg_attribute
                    WHERE attrelid = name::regclass AND attname = 'id' AND attidentity <> '')`,
     [emptied],
   );
+  await client.query(counters.map(({ name }) => `ALTER SEQUENCE ${name} RESTART`).join('; '));
   await client.query("DELETE FROM source WHERE code NOT IN ('own', 'openstreetmap')");
   await client.query("UPDATE source SET display = 'shown' WHERE code = 'own'");
   await client.query(`INSERT INTO app_setting (name, value) VALUES ($1, ${thisTransaction})`, [

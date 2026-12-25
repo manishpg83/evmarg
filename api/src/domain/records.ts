@@ -61,6 +61,7 @@ export interface Change {
 }
 
 const plainFields = [
+  'sourceRef',
   'area',
   'name',
   'address',

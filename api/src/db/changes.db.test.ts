@@ -149,6 +149,60 @@ describe('saving stations', () => {
     expect((await checked(today)).saved).toBe('changed');
   });
 
+  test('a price seen today is saved, and one seen tomorrow is refused', async () => {
+    const t1 = await own('T1');
+    const seen = (priceSeenOn: string) =>
+      change((c) =>
+        saveStation(c, by, 'own', { ...t1, priceText: 'Rs 18', priceSeenOn }, t1, today),
+      );
+    await expect(seen('2026-12-24')).rejects.toThrow('a price cannot have a date in the future');
+    expect((await seen(today)).saved).toBe('changed');
+  });
+
+  const badDates = ['1/1/2027', '(2027-01-01)', ' 2027-01-01', '2026-12-01 ', '2026-02-30'];
+  test.each([...badDates, '0000-01-01', 'yesterday'])(
+    'the date "%s" is refused everywhere, and nothing is saved',
+    async (date) => {
+      const t1 = await own('T1');
+      const wrong: Partial<StationRecord>[] = [
+        { confirmedOn: date, check: { ...t1.check!, checkedOn: date } },
+        { check: { ...t1.check!, reviewedOn: date } },
+        { priceText: 'Rs 18', priceSeenOn: date },
+      ];
+      for (const part of wrong) {
+        await expect(
+          change((c) => saveStation(c, by, 'own', { ...t1, ...part }, t1, today)),
+        ).rejects.toThrow('is not a date written YYYY-MM-DD');
+      }
+      expect(await own('T1')).toEqual(t1);
+    },
+  );
+
+  test('a changed source ID is saved and logged, alone and with another change', async () => {
+    const save = (next: StationRecord, held: Awaited<ReturnType<typeof own>>) =>
+      change((c) => saveStation(c, by, 'own', next, held, today));
+    const t1 = await own('T1');
+    const first = { field: 'sourceRef', oldValue: 'T1', newValue: 'NEW-1' };
+    expect(await save({ ...t1, sourceRef: 'NEW-1' }, t1)).toEqual({
+      saved: 'changed',
+      changes: [first],
+    });
+    const now = await own('T1');
+    expect(now).toEqual({ ...t1, sourceRef: 'NEW-1' });
+    await save({ ...now, sourceRef: 'NEW-2', name: 'Other' }, now);
+    const last = await own('T1');
+    expect(last).toEqual({ ...t1, sourceRef: 'NEW-2', name: 'Other' });
+    expect(await history('station', 'T1')).toEqual([
+      first,
+      { field: 'sourceRef', oldValue: 'NEW-1', newValue: 'NEW-2' },
+      { field: 'name', oldValue: t1.name, newValue: 'Other' },
+    ]);
+    await expect(save({ ...last, sourceRef: 'T2' }, last)).rejects.toThrow(
+      'own already uses "T2" for T2',
+    );
+    expect(await own('T1')).toEqual(last);
+  });
+
   test('without a date it goes by today in India', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-24T18:29:59Z'), toFake: ['Date'] });
     try {
@@ -173,6 +227,8 @@ describe('saving stations', () => {
     ['no connector', { connectors: [] }, 'needs a connector'],
     ['another date than its check', { confirmedOn: '2026-12-01' }, 'date of the check'],
     ['an unknown area', { area: 'nowhere' }, 'no area "nowhere"'],
+    ['an area that does not hold it', { area: 'test-town' }, 'does not hold its position'],
+    ['a position outside its area', { lat: 9, lon: 9 }, 'does not hold its position'],
     ['an unknown network', { network: 'nobody' }, 'no network "nobody"'],
     ['the ID of another station', { id: 'T2' }, 'already uses'],
     ['a used station ID', { sourceRef: 'new' }, 'already uses this station ID'],
@@ -278,35 +334,36 @@ describe('areas', () => {
     expect(closed.moved).toEqual([{ station: 'T9', from: 'test-town', to: 'test-highway' }]);
   });
 
-  test('a station that no area holds any more is hidden, reported and kept (BR-5)', async () => {
-    const city = (north: number) => ({
-      ...town(0),
-      slug: 'test-city',
-      name: 'Test City',
-      reference: { name: 'City centre', lat: 0, lon: 0 },
-      boundary: {
-        type: 'Polygon' as const,
-        coordinates: [
-          [
-            [-0.05, -0.05],
-            [0.05, -0.05],
-            [0.05, north],
-            [-0.05, north],
-            [-0.05, -0.05],
-          ],
+  const city = (north: number) => ({
+    ...town(0),
+    slug: 'test-city',
+    name: 'Test City',
+    reference: { name: 'City centre', lat: 0, lon: 0 },
+    boundary: {
+      type: 'Polygon' as const,
+      coordinates: [
+        [
+          [-0.05, -0.05],
+          [0.05, -0.05],
+          [0.05, north],
+          [-0.05, north],
+          [-0.05, -0.05],
         ],
-      },
+      ],
+    },
+  });
+  const resize = (north: number) =>
+    change(async (c) => {
+      await saveArea(c, by, city(north));
+      return reassignStations(c, by);
     });
-    const resize = (north: number) =>
-      change(async (c) => {
-        await saveArea(c, by, city(north));
-        return reassignStations(c, by);
-      });
-    const isShown = () =>
-      getStation(pool, today, 'T5').then(
-        () => true,
-        () => false,
-      );
+  const isShown = () =>
+    getStation(pool, today, 'T5').then(
+      () => true,
+      () => false,
+    );
+
+  test('a station that no area holds any more is hidden, reported and kept (BR-5)', async () => {
     expect(await isShown()).toBe(true);
     expect(await resize(0.15)).toEqual({ moved: [], outside: ['T5'], returned: [] });
     expect(await isShown()).toBe(false);
@@ -329,7 +386,56 @@ describe('areas', () => {
     // A corrected position, in the area that the caller found for it, shows it as well.
     await resize(0.15);
     const outside = await own('T5');
-    await change((c) => saveStation(c, by, 'own', { ...outside, lat: 0.1 }, outside));
+    const { changes } = await change((c) =>
+      saveStation(c, by, 'own', { ...outside, lat: 0.1 }, outside),
+    );
+    expect(changes).toEqual([
+      { field: 'lat', oldValue: String(outside.lat), newValue: '0.1' },
+      { field: 'inArea', oldValue: 'false', newValue: 'true' },
+    ]);
+    expect((await history('station', 'T5')).slice(-2)).toEqual(changes);
+    expect(await isShown()).toBe(true);
+  });
+
+  test('a copy read before the station left its area cannot show it again', async () => {
+    const old = await own('T5');
+    await resize(0.15);
+    const save = (lat: number, held: typeof old) =>
+      change((c) => saveStation(c, by, 'own', { ...held, lat }, held));
+    await expect(save(0.19, old)).rejects.toThrow('changed this station after it was read');
+    await expect(save(0.19, await own('T5'))).rejects.toThrow('does not hold its position');
+    expect(await isShown()).toBe(false);
+    expect((await own('T5')).lat).toBe(old.lat);
+  });
+
+  test('saveArea without reassignStations still leaves every station right', async () => {
+    expect(await change((c) => saveArea(c, by, city(0.15)))).toBe('changed');
+    expect((await own('T5')).inArea).toBe(false);
+    expect(await isShown()).toBe(false);
+    // Nothing was reported then, so the next call does it.
+    expect((await change((c) => reassignStations(c, by))).outside).toEqual(['T5']);
+    await change((c) => saveArea(c, by, city(0.25)));
+    expect(await isShown()).toBe(true);
+    expect(await history('station', 'T5')).toEqual([
+      { field: 'inArea', oldValue: 'true', newValue: 'false' },
+      { field: 'inArea', oldValue: 'false', newValue: 'true' },
+    ]);
+  });
+
+  test('a new area alone also takes back a station that was in none', async () => {
+    await resize(0.15);
+    await change((c) => saveArea(c, by, { ...city(0.25), slug: 'new-city', name: 'New City' }));
+    expect(await own('T5')).toMatchObject({ area: 'new-city', inArea: true });
+  });
+
+  test('a change of an area that fails does not run its last step in the next change', async () => {
+    const failing = change(async (c) => {
+      await saveArea(c, by, city(0.15));
+      throw new Error('stop');
+    });
+    await expect(failing).rejects.toThrow('stop');
+    await change((c) => setSetting(c, by, 'map_on', 'false'));
+    expect(await history('station', 'T5')).toEqual([]);
     expect(await isShown()).toBe(true);
   });
 
@@ -347,6 +453,9 @@ describe('areas', () => {
     await expect(change((c) => setAreaStatus(c, by, 'nowhere', 'verified', today))).rejects.toThrow(
       'no area "nowhere"',
     );
+    await expect(
+      change((c) => setAreaStatus(c, by, 'test-town', 'verified', '1/12/2026')),
+    ).rejects.toThrow('is not a date written YYYY-MM-DD');
     await expect(change((c) => setAreaStatus(c, by, 'test-town', 'verified'))).rejects.toThrow(
       'needs the date',
     );
@@ -493,6 +602,53 @@ describe('reference data cannot replace or join real data', () => {
     await pool.query(source);
     await refused();
     expect((await pool.query("SELECT 1 FROM source WHERE code = 'real'")).rowCount).toBe(1);
+  });
+
+  test('a load that stops half way leaves the ID counters right', async () => {
+    await expect(loadReference(pool, 'no date')).rejects.toThrow();
+    await expect(resetReference(pool, 'no date')).rejects.toThrow();
+    await change((c) => setSetting(c, by, 'map_on', 'false'));
+    await pool.query("INSERT INTO staff (code, name) VALUES ('NEXT', 'Next')");
+    expect(await history('setting', 'map_on')).toHaveLength(1);
+    // And one that works still starts at 1.
+    await resetReference(pool, today);
+    const { rows } = await pool.query('SELECT min(id)::int AS first FROM audit_log');
+    expect(rows).toEqual([{ first: 1 }]);
+  });
+
+  test('a row that somebody saves while the load runs is not lost', async () => {
+    const other = await pool.connect();
+    try {
+      // Plain SQL, which does not wait its turn as inTransaction does.
+      await other.query('BEGIN');
+      await other.query("INSERT INTO staff (code, name) VALUES ('REAL', 'Someone')");
+      await other.query("INSERT INTO daily_total VALUES ('2026-12-23', 'search', 'all', 1)");
+      const load = loadReference(pool, today).then(
+        () => 'loaded',
+        (error: Error) => error.message,
+      );
+      await vi.waitFor(async () => {
+        const { rows } = await pool.query('SELECT 1 FROM pg_locks WHERE NOT granted');
+        expect(rows).not.toEqual([]);
+      }, 10_000);
+      await other.query('COMMIT');
+      expect(await load).toContain('in: daily_total, staff.');
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+    const { rows } = await pool.query(
+      "SELECT 1 FROM staff WHERE code = 'REAL' UNION ALL SELECT 1 FROM daily_total",
+    );
+    expect(rows).toHaveLength(2);
+  });
+
+  test('two loads at once run one after the other, and lose nothing', async () => {
+    const before = await heldStations(pool, 'own');
+    await Promise.all([loadReference(pool, today), loadReference(pool, today)]);
+    expect(await heldStations(pool, 'own')).toEqual(before);
+    await change((c) => setSetting(c, by, 'map_on', 'false'));
+    expect(await history('setting', 'map_on')).toHaveLength(1);
   });
 
   test('it is refused when the marker is gone', async () => {

@@ -47,6 +47,14 @@ async function waitForTurn(client: pg.PoolClient, lockWaitMs: number): Promise<v
   }
 }
 
+const lastSteps = new WeakMap<pg.PoolClient, () => Promise<unknown>>();
+
+/** Sets the one step that inTransaction does just before it saves, or takes it away with null. */
+export function beforeCommit(client: pg.PoolClient, step: (() => Promise<unknown>) | null): void {
+  if (step) lastSteps.set(client, step);
+  else lastSteps.delete(client);
+}
+
 /**
  * Every change by a maintainer goes through this. All of it is saved, or nothing when work throws.
  * Two changes never run at the same time: the second waits, then sees what the first one did. When
@@ -63,6 +71,7 @@ export async function inTransaction<T>(
     await client.query('BEGIN');
     await waitForTurn(client, lockWaitMs);
     const result = await work(client);
+    await lastSteps.get(client)?.();
     await client.query('COMMIT');
     return result;
   } catch (error) {
@@ -71,6 +80,8 @@ export async function inTransaction<T>(
     });
     throw error;
   } finally {
+    // The connection is used again, and the step of this change must not run in the next one.
+    beforeCommit(client, null);
     // A connection that could not roll back is closed instead of used again.
     client.release(broken);
   }

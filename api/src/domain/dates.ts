@@ -21,6 +21,16 @@ export function addDays(date: string, days: number): string {
   return new Date(Date.parse(date) + days * dayMs).toISOString().slice(0, 10);
 }
 
+/**
+ * True for a real day written YYYY-MM-DD. PostgreSQL also reads other forms, some as another day, and
+ * it has no year 0000, which JavaScript does have.
+ */
+export function isDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || text.startsWith('0000')) return false;
+  const moment = Date.parse(text);
+  return !Number.isNaN(moment) && new Date(moment).toISOString().startsWith(text);
+}
+
 /** BR-20: days since the last check. visible_station() holds the third limit, 365 days. */
 export const recheckAfterDays = 150;
 const warnAfterDays = 180;

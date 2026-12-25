@@ -9,7 +9,7 @@ import {
   type State,
 } from './areas.ts';
 import { coverageOfPoint } from './coverage.ts';
-import { addDays, dateInIndia, daysBetween, isOutOfDate } from './dates.ts';
+import { addDays, dateInIndia, daysBetween, isDate, isOutOfDate } from './dates.ts';
 import { boxAround, distanceKm } from './distance.ts';
 import { applyFilters, compareResults, type Filterable } from './filters.ts';
 import { stationChanges, type StationRecord } from './records.ts';
@@ -339,6 +339,33 @@ test('changes hold the old and new value, and never a person', () => {
     },
   ]);
   expect(JSON.stringify(changes)).not.toContain('C2');
+});
+
+test('another source ID is a change', () => {
+  expect(stationChanges(record, { ...record, sourceRef: 'other' })).toEqual([
+    { field: 'sourceRef', oldValue: record.sourceRef, newValue: 'other' },
+  ]);
+});
+
+test.each([
+  ['2026-12-24', true],
+  ['2028-02-29', true],
+  ['0001-01-01', true],
+  ['0000-01-01', false],
+  ['0000-12-31', false],
+  ['2026-02-29', false],
+  ['2026-13-01', false],
+  ['1/1/2027', false],
+  ['(2027-01-01)', false],
+  [' 2027-01-01', false],
+  ['2027-01-01 ', false],
+  ['2027-01-01\n', false],
+  ['2027-1-1', false],
+  ['20270101', false],
+  ['infinity', false],
+  ['', false],
+])('"%s" is a date written YYYY-MM-DD: %s', (text, expected) => {
+  expect(isDate(text)).toBe(expected);
 });
 
 test('another reviewer is a change, but a name cleared after 24 months is not', () => {

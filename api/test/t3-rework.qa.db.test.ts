@@ -120,11 +120,10 @@ describe('D1: the loader deletes nothing that it did not load', () => {
     expect(await heldStations(pool, 'own')).toEqual(before);
   });
 
-  // Open defect R2-1 (minor) in .agency/reports/T3-r2-qa.md: setval() is not undone with the
-  // transaction. When this is fixed, the test "fails": then change test.fails to test.
-  test.fails('after a load that failed, a maintainer can still make a change', async () => {
+  // Defect R2-1 in .agency/reports/T3-r2-qa.md, fixed in T18: setval() was not undone with the
+  // transaction, so the first audit_log IDs were given out again while the old rows still had them.
+  test('after a load that failed, a maintainer can still make a change', async () => {
     await expect(loadReference(pool, 'no date')).rejects.toThrow();
-    // The first audit_log IDs are given out again, but the old rows still have them.
     await inTransaction(pool, (c) => setSetting(c, by, 'map_on', 'false'));
   });
 

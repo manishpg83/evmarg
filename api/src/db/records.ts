@@ -1,6 +1,7 @@
 // Reading and saving stations as their source describes them. For the import and the commands.
 import type { PoolClient } from 'pg';
-import { addDays, dateInIndia, recheckAfterDays } from '../domain/dates.ts';
+import { contains, type Boundary } from '../domain/areas.ts';
+import { addDays, dateInIndia, isDate, recheckAfterDays } from '../domain/dates.ts';
 import { DataProblem } from '../domain/problems.ts';
 import {
   stationChanges,
@@ -112,8 +113,9 @@ async function saveConnectors(
 /**
  * Adds a station, or changes the one we hold from this source under the same source ID. Saving the
  * same record twice changes nothing (AC-30). Call it inside inTransaction, after checking the row:
- * this refuses what would break the data, not everything that BR-7 and BR-18 ask for. It trusts the
- * area, so find it with areaAt().
+ * this refuses what would break the data, not everything that BR-7 and BR-18 ask for. Find the area
+ * with areaAt(): this refuses one that does not hold the position, but not one of lower rank (BR-19).
+ * A station that is already in no area can still get other changes, and stays hidden.
  *
  * Pass the held record that the new one was made from. When somebody changed the station after that
  * was read, this refuses, so that their change is not undone.
@@ -143,25 +145,58 @@ export async function saveStation(
   if (check && check.checkedOn !== record.confirmedOn) {
     throw new DataProblem(`${id}: the confirmed date must be the date of the check.`);
   }
-  const dates = [record.confirmedOn, check?.reviewedOn ?? null];
-  if (dates.some((date) => date !== null && date > today)) {
+  const checkDates = [record.confirmedOn, check?.reviewedOn ?? null];
+  for (const date of [...checkDates, record.priceSeenOn]) {
+    // Compared as text below, so another form of a later day would pass.
+    if (date !== null && !isDate(date)) {
+      throw new DataProblem(`${id}: "${date}" is not a date written YYYY-MM-DD.`);
+    }
+  }
+  if (checkDates.some((date) => date !== null && date > today)) {
     throw new DataProblem(`${id}: a check cannot have a date in the future.`);
+  }
+  if (record.priceSeenOn !== null && record.priceSeenOn > today) {
+    throw new DataProblem(`${id}: a price cannot have a date in the future.`);
   }
 
   const sourceRef = held?.sourceRef ?? record.sourceRef;
   const [before] = await heldStations(client, sourceCode, sourceRef);
-  if (held && (before?.recordId !== held.recordId || stationChanges(held, before).length > 0)) {
+  if (
+    held &&
+    (before?.recordId !== held.recordId ||
+      before.inArea !== held.inArea ||
+      stationChanges(held, before).length > 0)
+  ) {
     throw new DataProblem(`${id}: somebody changed this station after it was read. Read it again.`);
   }
   if (before && before.id !== id) {
-    throw new DataProblem(
-      `${id}: ${sourceCode} already uses "${record.sourceRef}" for ${before.id}.`,
-    );
+    throw new DataProblem(`${id}: ${sourceCode} already uses "${sourceRef}" for ${before.id}.`);
+  }
+  if (record.sourceRef !== sourceRef) {
+    const [other] = await heldStations(client, sourceCode, record.sourceRef);
+    if (other) {
+      throw new DataProblem(
+        `${id}: ${sourceCode} already uses "${record.sourceRef}" for ${other.id}.`,
+      );
+    }
   }
   const changes = before ? stationChanges(before, record) : [];
   if (before && changes.length === 0) return { saved: 'unchanged', changes };
 
-  const areaId = await idOf(client, 'SELECT id FROM area WHERE slug = $1', record.area, 'area');
+  const { rows: areas } = await client.query<{ id: number; boundary: Boundary }>(
+    'SELECT id, boundary FROM area WHERE slug = $1',
+    [record.area],
+  );
+  const area = areas[0];
+  if (!area) throw new DataProblem(`There is no area "${record.area}".`);
+  // Another change, such as a new note, must not show a station that is in no area.
+  const moved = changes.some(({ field }) => ['area', 'lat', 'lon'].includes(field));
+  if ((!before || before.inArea || moved) && !contains(area.boundary, record)) {
+    throw new DataProblem(`${id}: the area "${record.area}" does not hold its position.`);
+  }
+  if (before && !before.inArea && moved) {
+    changes.push({ field: 'inArea', oldValue: 'false', newValue: 'true' });
+  }
   const networkId =
     record.network === null
       ? null
@@ -202,7 +237,7 @@ export async function saveStation(
       `WITH added AS (INSERT INTO station (public_id, area_id) VALUES ($1, $2) RETURNING id)
        INSERT INTO station_record (station_id, ${recordColumns})
        SELECT added.id, ${recordColumns.map((_, i) => `$${i + 3}`)} FROM added RETURNING id`,
-      [id, areaId, ...values],
+      [id, area.id, ...values],
     );
     recordId = rows[0]!.id;
   } else {
@@ -213,8 +248,6 @@ export async function saveStation(
     );
     // A new check on or after the day of a report answers it (BR-20).
     const checkedAgain = record.confirmedOn !== before?.confirmedOn;
-    // Another change, such as a new note, must not show a station that is in no area.
-    const moved = changes.some(({ field }) => ['area', 'lat', 'lon'].includes(field));
     await client.query(
       `UPDATE station SET area_id = $2, in_area = in_area OR $5,
          recheck_requested_on = CASE WHEN answered THEN NULL ELSE recheck_requested_on END,
@@ -222,7 +255,7 @@ export async function saveStation(
        FROM (SELECT id, $3 AND recheck_requested_on <= $4::date AS answered
                FROM station WHERE public_id = $1) report
        WHERE station.id = report.id`,
-      [id, areaId, checkedAgain, record.confirmedOn, moved],
+      [id, area.id, checkedAgain, record.confirmedOn, moved],
     );
   }
 

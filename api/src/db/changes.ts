@@ -3,10 +3,12 @@
 import type { LineString, MultiLineString } from 'geojson';
 import type { PoolClient } from 'pg';
 import { areaAt, type Area, type Boundary } from '../domain/areas.ts';
+import { isDate } from '../domain/dates.ts';
 import type { Point } from '../domain/distance.ts';
 import { DataProblem } from '../domain/problems.ts';
 import type { Change } from '../domain/records.ts';
 import { networkKey, slugFrom } from '../domain/text.ts';
+import { beforeCommit } from './pool.ts';
 import { loadStates } from './states.ts';
 
 export interface By {
@@ -57,9 +59,11 @@ export interface Reassigned {
 
 /**
  * Puts every station in the area that BR-19 gives it now. setAreaStatus does this itself. Call it
- * once after saveState and saveArea, when all of them are saved.
+ * once after saveArea, when all areas are saved, and tell the maintainer what it returns. Without
+ * that call inTransaction does it before saving, but then nobody is told.
  */
 export async function reassignStations(client: PoolClient, by: By): Promise<Reassigned> {
+  beforeCommit(client, null);
   const states = await loadStates(client);
   const { rows } = await client.query<
     Point & { id: number; publicId: string; from: string; inArea: boolean }
@@ -110,6 +114,9 @@ export async function setAreaStatus(
   if (!held) throw new DataProblem(`There is no area "${slug}".`);
   if ((status === 'verified') !== (verifiedOn !== null)) {
     throw new DataProblem('A verified area needs the date it was verified. No other area has one.');
+  }
+  if (verifiedOn !== null && !isDate(verifiedOn)) {
+    throw new DataProblem(`"${verifiedOn}" is not a date written YYYY-MM-DD.`);
   }
   await client.query('UPDATE area SET status = $2, verified_on = $3 WHERE slug = $1', [
     slug,
@@ -187,7 +194,10 @@ async function saveShape(
   return 'changed';
 }
 
-/** Adds a state, or changes the one with this slug. Check the shape first with boundaryProblem(). */
+/**
+ * Adds a state, or changes the one with this slug. Check the shape first with boundaryProblem().
+ * No station changes area by this: only the shapes and status of areas decide that.
+ */
 export async function saveState(client: PoolClient, by: By, state: StateInput): Promise<Saved> {
   const { slug, name, boundary } = state;
   return saveShape(client, by, 'state', slug, { name, boundary: JSON.stringify(boundary) });
@@ -202,13 +212,16 @@ export interface AreaInput extends StateInput {
   reference: Point & { name: string };
 }
 
-/** Adds an area as Not yet covered, or changes the one with this slug. It never changes the status. */
+/**
+ * Adds an area as Not yet covered, or changes the one with this slug. It never changes the status.
+ * Call reassignStations when all areas are saved.
+ */
 export async function saveArea(client: PoolClient, by: By, area: AreaInput): Promise<Saved> {
   const { rows } = await client.query<{ id: number }>('SELECT id FROM state WHERE slug = $1', [
     area.state,
   ]);
   if (!rows[0]) throw new DataProblem(`Area ${area.slug}: there is no state "${area.state}".`);
-  return saveShape(client, by, 'area', area.slug, {
+  const saved = await saveShape(client, by, 'area', area.slug, {
     state_id: rows[0].id,
     type: area.type,
     name: area.name,
@@ -218,6 +231,8 @@ export async function saveArea(client: PoolClient, by: By, area: AreaInput): Pro
     ref_lat: area.reference.lat,
     ref_lon: area.reference.lon,
   });
+  if (saved !== 'unchanged') beforeCommit(client, () => reassignStations(client, by));
+  return saved;
 }
 
 /** Null removes the setting. Names in use: contact_email, map_on ("false" switches the map off). */

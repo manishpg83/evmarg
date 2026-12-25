@@ -6,6 +6,7 @@ import type { SchemaSearchFilters, SchemaSearchRequest } from '../src/contract/t
 import {
   setAreaStatus,
   saveArea,
+  saveState,
   networkForSpelling,
   reassignStations,
 } from '../src/db/changes.ts';
@@ -94,6 +95,35 @@ const onlyT1Far = async () => {
   await pool.query("DELETE FROM station WHERE public_id <> 'T1'");
   await pool.query("UPDATE station SET hidden_at = now(), hidden_reason = 'QA'");
 };
+type Box = [west: number, south: number, east: number, north: number];
+/** Opens an area with this shape, so that it really holds the stations a test adds there (BR-5, BR-7). */
+const openArea = (state: string, slug: string, name: string, ...boxes: Box[]) =>
+  inTransaction(pool, async (client) => {
+    const boundary = {
+      type: 'MultiPolygon' as const,
+      coordinates: boxes.map(([west, south, east, north]) => [
+        [
+          [west, south],
+          [east, south],
+          [east, north],
+          [west, north],
+          [west, south],
+        ],
+      ]),
+    };
+    if (state !== 'test-state') await saveState(client, by, { slug: state, name: state, boundary });
+    const [lon, lat] = boxes[0]!;
+    await saveArea(client, by, {
+      slug,
+      state,
+      name,
+      type: 'city',
+      roadLine: null,
+      reference: { name: 'Corner', lat, lon },
+      boundary,
+    });
+    await setAreaStatus(client, by, slug, 'partly_covered');
+  });
 
 test('the reference data is the table of section 11', async () => {
   const { rows } = await pool.query(
@@ -221,7 +251,8 @@ describe('distance limits (AC-2, BR-1) and order (AC-4)', () => {
     async (radius) => {
       await onlyT1Far();
       const lat = (km: number) => -1 + km / kmPerDegree;
-      await inTransaction(pool, (c) => setAreaStatus(c, by, 'test-town', 'partly_covered'));
+      // Test Town, made longer to the north: 50.04 km from its centre is latitude -0.54998.
+      await openArea('test-state', 'test-town', 'Test Town', [-0.05, -1.05, 0.05, -0.5]);
       // 1 cm inside, 1 cm outside, and 40 m outside, which is still shown as the radius itself.
       await put('INSIDE', { lat: lat(radius - 0.00001), area: 'test-town' });
       await put('OUTSIDE', { lat: lat(radius + 0.00001), area: 'test-town' });
@@ -235,9 +266,16 @@ describe('distance limits (AC-2, BR-1) and order (AC-4)', () => {
     // At latitude 60, 1 degree of longitude is close to half as long.
     const lon = (km: number) =>
       (2 * Math.asin(Math.sin(km / 6371 / 2) / Math.cos(Math.PI / 3)) * 180) / Math.PI;
-    await put('E-IN', { lat: 60, lon: lon(9.9999) });
-    await put('W-IN', { lat: 60, lon: -lon(9.9998) });
-    await put('E-OUT', { lat: 60, lon: lon(10.0001) });
+    // Two parts, with the start of the search between them. From outside every area, stations up to
+    // 50 km away are read, so only the radius itself can leave out E-OUT.
+    const parts: Box[] = [
+      [0.1, 59.9, 0.2, 60.1],
+      [-0.2, 59.9, -0.1, 60.1],
+    ];
+    await openArea('north-state', 'north-city', 'North City', ...parts);
+    await put('E-IN', { lat: 60, lon: lon(9.9999), area: 'north-city' });
+    await put('W-IN', { lat: 60, lon: -lon(9.9998), area: 'north-city' });
+    await put('E-OUT', { lat: 60, lon: lon(10.0001), area: 'north-city' });
     expect((await from(60, 10)).ids).toEqual(['W-IN', 'E-IN']);
   });
 
@@ -634,7 +672,8 @@ describe('bad and extreme input', () => {
 
   test('a station across the date line is found', async () => {
     await onlyT1Far();
-    await put('DATE-LINE', { lat: 0, lon: -179.99 });
+    await openArea('line-state', 'line-city', 'Line City', [-180, -0.1, -179.9, 0.1]);
+    await put('DATE-LINE', { lat: 0, lon: -179.99, area: 'line-city' });
     expect((await from(0, 5, {}, 179.99)).ids).toEqual(['DATE-LINE']);
   });
 
