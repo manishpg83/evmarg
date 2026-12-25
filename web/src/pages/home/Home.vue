@@ -1,0 +1,300 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { RouterLink, useRouter } from 'vue-router';
+import type { Place } from '../../app/api/client.ts';
+import BaseButton from '../../app/components/BaseButton.vue';
+import BaseIcon from '../../app/components/BaseIcon.vue';
+import BaseMessage from '../../app/components/BaseMessage.vue';
+import { searchOrigin, type SearchOrigin } from '../../app/search-origin.ts';
+import CoveredAreas from './CoveredAreas.vue';
+import { useLocation } from './location.ts';
+import PlaceMessage from './PlaceMessage.vue';
+import { usePlaces } from './places.ts';
+
+const { t } = useI18n();
+const router = useRouter();
+const field = useTemplateRef('field');
+const suggestions = useTemplateRef('suggestions');
+
+const text = ref('');
+const { places, error, current, longEnough, search } = usePlaces(text);
+const {
+  state: location,
+  find,
+  cancel,
+} = useLocation((lat, lon) => open({ kind: 'device', lat, lon }));
+/** "Use my location" was pressed without a connection. */
+const offline = ref(false);
+/** "Search" was pressed with fewer than 3 letters. */
+const tooShort = ref(false);
+
+const searchHref = router.resolve({ name: 'search' }).href;
+/** Names that more than one suggestion has. They need the district as well. */
+const repeated = computed(() => {
+  const names = (places.value ?? []).map(({ name }) => name);
+  return new Set(names.filter((name, i) => names.indexOf(name) !== i));
+});
+
+function open(origin: SearchOrigin): void {
+  cancel();
+  searchOrigin.value = origin;
+  // App.vue says so when the page cannot be opened.
+  router.push({ name: 'search' }).catch(() => undefined);
+}
+const choose = ({ id, name }: Place): void => open({ kind: 'place', placeId: id, name });
+
+function locate(): void {
+  if (location.value === 'finding') return;
+  offline.value = !navigator.onLine;
+  if (!offline.value) find();
+}
+
+// The browser's v-model waits for the end of a word on many phone keyboards, so read each change.
+function type(event: Event): void {
+  text.value = (event.target as HTMLInputElement).value;
+  tooShort.value = false;
+  offline.value = false;
+  // The driver chose the other way to search. A position must not take them away from it.
+  cancel();
+}
+
+async function submit(): Promise<void> {
+  tooShort.value = !longEnough.value;
+  if (tooShort.value) return;
+  if (!current.value && !(await search())) return;
+  const found = places.value ?? [];
+  // The results name the place the driver chose, so an incomplete name goes to the suggestions.
+  const typed = text.value.trim().toLocaleLowerCase();
+  const exact = found.filter(({ name }) => name.toLocaleLowerCase() === typed);
+  if (exact.length === 1) return choose(exact[0]!);
+  await nextTick();
+  suggestions.value?.querySelector('a')?.focus({ preventScroll: true });
+}
+
+// FC-1: the cursor goes to the place field, unless the driver is already somewhere else.
+const useButton = '[data-use-location]';
+watch(location, async (now) => {
+  if (now !== 'refused' && now !== 'not-found') return;
+  await nextTick();
+  const active = document.activeElement;
+  if (!active || active === document.body || active.matches(`main, ${useButton}`)) {
+    field.value?.focus({ preventScroll: true });
+  }
+});
+</script>
+
+<template>
+  <div>
+    <section class="hero">
+      <div class="column">
+        <h1>{{ t('app.titles.home') }}</h1>
+        <p>{{ t('home.intro') }}</p>
+        <div role="status">
+          <BaseMessage v-if="offline" kind="warning">
+            <p>{{ t('home.offline') }}</p>
+            <BaseButton @click="locate">{{ t('app.tryAgain') }}</BaseButton>
+          </BaseMessage>
+          <BaseMessage
+            v-else-if="location === 'refused' || location === 'not-found'"
+            kind="warning"
+          >
+            <i18n-t
+              :keypath="location === 'refused' ? 'home.location.refused' : 'home.location.notFound'"
+              tag="p"
+              scope="global"
+            >
+              <template #browse>
+                <RouterLink :to="{ name: 'states' }">{{ t('home.browse') }}</RouterLink>
+              </template>
+            </i18n-t>
+          </BaseMessage>
+        </div>
+        <BaseButton
+          main
+          class="big"
+          data-use-location
+          :aria-disabled="location === 'finding' || undefined"
+          @click="locate"
+        >
+          <BaseIcon name="location" />
+          {{ location === 'finding' ? t('home.location.finding') : t('home.location.use') }}
+        </BaseButton>
+        <div role="status">
+          <p v-if="location === 'finding'">{{ t('home.location.wait') }}</p>
+        </div>
+
+        <form @submit.prevent="submit">
+          <label for="place">{{ t('home.place.label') }}</label>
+          <div class="row">
+            <input
+              id="place"
+              ref="field"
+              type="search"
+              autocomplete="off"
+              enterkeyhint="search"
+              maxlength="80"
+              aria-describedby="place-message"
+              :value="text"
+              @input="type"
+            />
+            <button class="search">{{ t('home.place.search') }}</button>
+          </div>
+          <PlaceMessage
+            id="place-message"
+            :too-short="tooShort"
+            :found="places?.length"
+            :error="error"
+            @retry="search"
+          />
+          <template v-if="places?.length">
+            <ul ref="suggestions" class="suggestions" :aria-label="t('home.place.list')">
+              <li v-for="place in places" :key="place.id">
+                <a :href="searchHref" @click.prevent="choose(place)">
+                  <span>{{ place.name }}</span>
+                  <span v-if="repeated.has(place.name)" class="more">{{ place.context }}</span>
+                  <span v-if="!place.covered" class="more">{{ t('home.place.notCovered') }}</span>
+                </a>
+              </li>
+            </ul>
+            <i18n-t keypath="home.place.credit" tag="p" scope="global" class="credit">
+              <template #source>
+                <a href="https://www.openstreetmap.org/copyright">{{
+                  t('home.place.creditSource')
+                }}</a>
+              </template>
+            </i18n-t>
+          </template>
+        </form>
+        <div class="lane" aria-hidden="true"></div>
+      </div>
+    </section>
+    <CoveredAreas />
+  </div>
+</template>
+
+<style scoped>
+.hero {
+  --c-focus: var(--c-brand);
+
+  padding: var(--s-4) var(--s-4) 0;
+  background: var(--c-ink);
+  color: var(--c-surface);
+}
+
+/* Light boxes on the dark panel */
+.message,
+.suggestions {
+  --c-focus: var(--c-link);
+}
+
+.column {
+  max-width: var(--w-text);
+  margin: 0 auto;
+}
+
+.big {
+  width: 100%;
+  min-height: 60px;
+  margin: var(--s-2) 0 var(--s-4);
+  font-size: var(--t-l);
+}
+
+label {
+  display: block;
+  margin-bottom: var(--s-1);
+  font-weight: 700;
+}
+
+.row {
+  display: flex;
+  gap: var(--s-2);
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 var(--s-3);
+  border: 2px solid var(--c-surface);
+  border-radius: var(--r-m);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: 400 var(--t-m) / 1.4 var(--font);
+}
+
+.search {
+  min-height: var(--tap);
+  padding: var(--s-2) var(--s-4);
+  border: 2px solid var(--c-ink);
+  border-radius: var(--r-m);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: 700 var(--t-m) / 1.4 var(--font);
+  cursor: pointer;
+}
+
+.search:hover {
+  background: var(--c-link-soft);
+}
+
+.suggestions {
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r-m);
+  background: var(--c-surface);
+  list-style: none;
+}
+
+.suggestions a {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-3);
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  padding: var(--s-3);
+  border-bottom: 1px solid var(--c-line);
+  color: var(--c-ink);
+}
+
+.suggestions a:hover {
+  background: var(--c-link-soft);
+}
+
+.suggestions a:focus-visible {
+  outline-offset: -3px;
+}
+
+.more {
+  color: var(--c-muted);
+  font-size: var(--t-s);
+}
+
+.credit {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-s);
+}
+
+.credit a {
+  color: inherit;
+}
+
+.lane {
+  height: 6px;
+  margin: var(--s-5) calc(-1 * var(--s-4)) 0;
+  background: repeating-linear-gradient(90deg, var(--c-brand) 0 40px, transparent 40px 72px);
+  transform: translateY(-12px);
+}
+
+@media (min-width: 960px) {
+  .hero {
+    padding-top: var(--s-7);
+  }
+
+  h1 {
+    font-size: var(--t-2xl);
+  }
+}
+</style>

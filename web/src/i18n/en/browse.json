@@ -1,0 +1,18 @@
+{
+  "loading": "Loading areas",
+  "failed": "Something went wrong on our side, so we could not load the areas. Try again in a moment.",
+  "searchPlace": "Search near a place",
+  "partsCovered": "Parts of this state are covered",
+  "others": "Other states are not covered yet",
+  "allStates": "All states",
+  "stateTitle": "Chargers in {state}",
+  "cities": "Cities",
+  "highways": "Highways",
+  "everywhereElse": "Everywhere else",
+  "rest": "Rest of {state}",
+  "counts": "{stations}, {networks}",
+  "stations": "1 station | {count} stations",
+  "networks": "1 network | {count} networks",
+  "labels": "What these labels mean",
+  "unknown": "We do not have a state at this web address. Check the address or choose a state from the list."
+}

@@ -1,0 +1,17 @@
+{
+  "loading": "Loading networks",
+  "failed": "Something went wrong on our side, so we could not load the networks. Try again in a moment.",
+  "notAll": "Other networks and stations exist and are not yet included.",
+  "areas": "Areas",
+  "noAreas": "We do not cover any area yet.",
+  "areaInState": "{area}, {state}",
+  "list": "Networks, A to Z",
+  "noNetworks": "We do not list any network yet.",
+  "allAreas": "All areas",
+  "stations": "1 station | {count} stations",
+  "noneListed": "None listed",
+  "live": "Live availability",
+  "liveSupplied": "Supplied by at least one station",
+  "liveNotSupplied": "Not supplied",
+  "counting": "Numbers include stations reported out of service. They leave out stations for two- and three-wheelers only."
+}

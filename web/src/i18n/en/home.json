@@ -1,0 +1,33 @@
+{
+  "intro": "Several charging networks in one search. No sign-in.",
+  "browse": "browse by state",
+  "location": {
+    "use": "Use my location",
+    "finding": "Finding your location",
+    "wait": "This can take up to 10 seconds. You can type a place instead.",
+    "refused": "We cannot use your location because access was refused. Type a place below, or {browse}. You can allow location again in your browser settings.",
+    "notFound": "We could not find your location. Type a place below, or {browse}."
+  },
+  "offline": "You appear to be offline. Search needs a connection.",
+  "place": {
+    "label": "Or search near a place",
+    "search": "Search",
+    "tooShort": "Type at least 3 letters of the place.",
+    "found": "1 place found | {count} places found",
+    "list": "Matching places",
+    "notCovered": "Not yet covered",
+    "notFoundIn": "We could not find that place in {states}. Check the spelling, or {browse}.",
+    "notFound": "We could not find that place. Check the spelling, or {browse}.",
+    "unavailable": "Place search is unavailable right now. You can still use your location or {browse}.",
+    "credit": "Place names: {source}",
+    "creditSource": "© OpenStreetMap contributors"
+  },
+  "coverage": {
+    "loading": "Loading the areas we cover",
+    "failed": "Something went wrong on our side, so we could not load the areas we cover. You can still search.",
+    "title": "Now covering {parts}",
+    "part": "parts of {state}",
+    "all": "See all areas in {state}",
+    "none": "We do not cover any area yet"
+  }
+}

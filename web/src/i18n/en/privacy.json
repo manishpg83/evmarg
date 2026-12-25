@@ -1,0 +1,42 @@
+{
+  "location": {
+    "title": "Your location",
+    "text": "We ask for your location only when you press \"Use my location\". We send your position to our server to find chargers near it. The server does not store it or write it to a log. You can search by place name or browse by state instead."
+  },
+  "search": {
+    "title": "What you search for",
+    "text": "When you type three or more letters of a place, we send them to our server to suggest places. The server does not store them, or the place you choose, or write them to a log."
+  },
+  "device": {
+    "title": "What stays on your device",
+    "text": "Your browser keeps your last search in the tab you use: your position, or the place you chose, and your filter choices. You can then go back or load the page again without starting over. The browser removes it when you close the tab. Some browsers bring it back if you reopen that tab.",
+    "cookies": "We set no cookies. We use no advertising or visitor tracking services."
+  },
+  "logs": {
+    "title": "Security logs",
+    "text": "Our server records the time, your IP address, the type of page and the result of each request, to prevent abuse and find faults. It does not record which station, area or place you looked at. We keep these logs for 180 days and then delete them. Copies in our backups are deleted when the backup expires.",
+    "limits": "To stop floods of requests, the server also counts requests from each IP address for a few minutes. This count is not saved.",
+    "where": "The server and its backups are in India, with a hosting company."
+  },
+  "map": {
+    "title": "Map and place search",
+    "text": "We run the map and the place search on our own server. No map or search company receives your IP address or the area you view or search."
+  },
+  "links": {
+    "title": "Directions and other links",
+    "text": "\"Directions\" opens Google Maps and gives it the position of the charger. We do not give it your position, but Google Maps may ask you for it. Google Maps, and other websites you open from a link, have their own privacy rules."
+  },
+  "totals": {
+    "title": "Daily totals",
+    "text": "For each day we count searches, areas opened, stations opened, Directions presses and refused requests. We count searches by the area they fall in. The totals contain no IP address, device identifier or coordinates."
+  },
+  "email": {
+    "title": "If you email us",
+    "text": "We use your email address and message to deal with the mistake or removal request. They stay in our mailbox, not on this site. We delete them 12 months after the matter is closed."
+  },
+  "contact": {
+    "title": "Contact",
+    "text": "To report a mistake or ask for a station to be removed, email {address}",
+    "owner": "EVMarg is run by [Legal name of the owner]."
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "loading": "Loading the page",
+  "updated": {
+    "on": "Station list last updated on {date}.",
+    "never": "The station list has not been filled yet.",
+    "loading": "Loading the date of the station list.",
+    "failed": "We could not load the date of the station list."
+  },
+  "checks": {
+    "title": "How stations are checked",
+    "how": "A person visits each station, or its operator confirms the details to us in writing. A second person reviews the record before we show it. Each station page says which check was made, and when.",
+    "often": "We aim to check each station again about every 150 days. After 180 days without a check we warn you that the information may be out of date. After 365 days we stop showing the station."
+  },
+  "status": {
+    "title": "Station status is not live status",
+    "text": "\"Operational\" means the station worked when it was last checked. It does not mean a charger is free now. We do not have live status yet."
+  },
+  "coverage": {
+    "title": "What the coverage labels mean",
+    "verified": "We tested the area against a separate sample of stations and found at least 70% of them in our list. We repeat this test every 6 months. Some chargers may still be missing.",
+    "partly": "We list some checked stations here, but have not finished checking the area.",
+    "not": "We list no stations here. There may be chargers that we do not know about."
+  },
+  "sources": {
+    "title": "Sources and credits",
+    "loading": "Loading sources and credits",
+    "failed": "Something went wrong on our side, so we could not load the sources and credits. Try again in a moment.",
+    "licence": "Licence: {licence}",
+    "leads": "We use these records as hints about where to visit. We do not show them.",
+    "map": "Used for our map and our list of places. We host both ourselves.",
+    "placeList": "Download our list of places (CSV)",
+    "placeListLicence": "Our list of places has the same licence."
+  },
+  "order": {
+    "title": "Networks and order",
+    "text": "We show network names so that you can recognise a charger. Networks cannot pay to appear higher. Results are listed nearest first. See {networks}."
+  },
+  "contact": {
+    "title": "Contact",
+    "text": "To report a mistake or ask for a station to be removed, email {address}"
+  }
+}
