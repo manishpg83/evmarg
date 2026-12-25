@@ -1,37 +1,65 @@
 import type { RouterScrollBehavior } from 'vue-router';
 
-const pollEvery = 50;
-/** This many looks at a page that is not loading, and the wait is over (3 seconds). */
-const longestWait = 60;
-/** This many looks at one without a change of height, and it is as long as it gets (half a second). */
-const settledAfter = 10;
+// All in milliseconds, and measured by timers: on a busy phone the looks come later than planned.
+const lookEvery = 50;
+/** No wait lasts longer. An answer from the API takes 15 seconds at most (api/client.ts). */
+const longestWait = 15_500;
+/** This long after the loading blocks are gone, the wait is over. */
+const longestWithoutLoading = 3000;
+/** This long without a change of height, and the page is as long as it gets. */
+const settledAfter = 500;
 /** Nobody reacts to a new page faster than this. */
 const reactionTime = 200;
 let stopWaiting: (() => void) | undefined;
 
-/** LoadingBlocks.vue carries this mark, so a page has nothing to do for it. */
-const loading = (): boolean => document.querySelector('main [data-loading]') !== null;
+/** LoadingBlocks.vue carries this mark. Blocks that are not displayed, as with v-show, do not count. */
+const loading = (): boolean =>
+  [...document.querySelectorAll('main [data-loading]')].some((blocks) => blocks.checkVisibility());
+
+const pageHeight = (): number => document.documentElement.scrollHeight;
+
+/** Tells whether something has been true at every look for "time". */
+function lasting(time: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let reached = false;
+  const reset = (): void => {
+    clearTimeout(timer);
+    timer = undefined;
+    reached = false;
+  };
+  const look = (isTrue: boolean): boolean => {
+    if (isTrue) timer ??= setTimeout(() => (reached = true), time);
+    else reset();
+    return reached;
+  };
+  return { look, reset };
+}
 
 /**
  * Waits until "ready", because pages grow while they load, but not longer than 3 seconds after the
- * loading blocks are gone. False when the driver scrolls or opens another page first: then the
+ * loading blocks are gone, and never longer than 15.5 seconds. "settled" is true when the page has
+ * loaded and stopped growing. False when the driver scrolls or opens another page first: then the
  * position is no longer ours to set.
  */
-function waitUntil(ready: () => boolean): Promise<boolean> {
+function waitUntil(ready: (settled: boolean) => boolean): Promise<boolean> {
   stopWaiting?.();
-  if (ready()) return Promise.resolve(true);
+  if (ready(false)) return Promise.resolve(true);
   return new Promise((resolve) => {
     const gestures = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
     const finish = (result: boolean): void => {
       stopWaiting = undefined;
       clearInterval(poll);
       clearTimeout(reaction);
+      clearTimeout(limit);
+      loaded.reset();
+      still.reset();
       for (const name of gestures) removeEventListener(name, gesture);
       resolve(result);
     };
     const stop = (): void => finish(false);
     let early = true;
     const reaction = setTimeout(() => (early = false), reactionTime);
+    const limit = setTimeout(() => finish(true), longestWait);
     const gesture = (event: Event): void => {
       if (event.type === 'wheel') {
         // Not meant for this page: Safari's engine can deliver the last wheel events of the page
@@ -41,29 +69,31 @@ function waitUntil(ready: () => boolean): Promise<boolean> {
       }
       stop();
     };
-    let looks = 0;
+    const loaded = lasting(longestWithoutLoading);
+    const still = lasting(settledAfter);
+    let before = pageHeight();
+    loaded.look(!loading());
     const poll = setInterval(() => {
-      looks = loading() ? 0 : looks + 1;
-      if (ready() || looks >= longestWait) finish(true);
-    }, pollEvery);
+      const done = !loading();
+      const height = pageHeight();
+      const settled = still.look(done && height === before);
+      before = height;
+      if (loaded.look(done) || ready(settled)) finish(true);
+    }, lookEvery);
     for (const name of gestures) addEventListener(name, gesture, { passive: true });
     stopWaiting = stop;
   });
 }
 
 /** True when the page is long enough for "top", or has stopped growing just short of it. */
-function longEnoughFor(top: number): () => boolean {
-  let before = 0;
-  let looks = 0;
-  return () => {
-    const height = document.documentElement.scrollHeight;
+function longEnoughFor(top: number): (settled: boolean) => boolean {
+  return (settled) => {
+    const height = pageHeight();
     // One pixel, because scrollHeight is rounded and positions are not.
     if (height + 1 >= top + innerHeight) return true;
-    looks = height === before && !loading() ? looks + 1 : 0;
-    before = height;
     // The window can be taller than before, as when a phone hides its address bar. A page that only
     // fills the window (base.css) has no position to go back to yet, so there is no hurry.
-    return height > Math.max(top, innerHeight) && looks >= settledAfter;
+    return settled && height > Math.max(top, innerHeight);
   };
 }
 
