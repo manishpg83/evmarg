@@ -1,0 +1,70 @@
+{
+  "loading": "Loading station",
+  "failed": "We could not open this station",
+  "notListed": "This station is not listed",
+  "offline": "You appear to be offline. The details already loaded are still shown.",
+  "notRefreshed": "We could not load this station again. The details already loaded are still shown.",
+  "backToResults": "Back to results",
+  "chargersIn": "Chargers in {area}",
+  "outOfService": "{status} at last check",
+  "outOfServiceOn": "{status} at last check on {date}",
+  "reachedFrom": "Can be reached from: {road}",
+  "finding": "Finding the charger",
+  "connectors": {
+    "title": "Connectors",
+    "type": "Type",
+    "power": "Power",
+    "quantity": "Quantity"
+  },
+  "status": {
+    "title": "Station status",
+    "operational": "Operational at last check",
+    "outOfService": "Out of service at last check",
+    "unknown": "Unknown"
+  },
+  "live": {
+    "askNetwork": "We do not have live status for this station. Check with the network before you travel",
+    "noContact": "We do not have live status for this station, or contact details for {network}. If you have the network's app, check there before you travel",
+    "noNetwork": "We do not have live status for this station, and we do not know its network, so we cannot tell you who to check with",
+    "call": "Call {network}: {phone}",
+    "website": "{network} website: {address}"
+  },
+  "location": {
+    "title": "Location",
+    "address": "Address",
+    "coordinates": "Coordinates"
+  },
+  "more": {
+    "title": "More details",
+    "access": "Access",
+    "open": "Open to all",
+    "customersOnly": "Customers only",
+    "paidEntry": "Paid entry",
+    "openingHours": "Opening hours",
+    "price": "Price",
+    "priceSeen": "{price}, seen on {date}",
+    "operator": "Operator"
+  },
+  "source": {
+    "title": "Source",
+    "ownCheck": "EVMarg own check.",
+    "fromOperator": "EVMarg list, from the operator.",
+    "howWeCheck": "How we check",
+    "updated": "{source}. Last updated: {date}.",
+    "updateNotKnown": "{source}. Last updated: not known.",
+    "licence": "Licence: {licence}"
+  },
+  "copy": {
+    "button": "Copy",
+    "phone": "Copy phone number",
+    "website": "Copy website address",
+    "address": "Copy address",
+    "coordinates": "Copy coordinates",
+    "copied": "Copied",
+    "failed": "Could not copy. Select the text instead."
+  },
+  "report": {
+    "text": "Something wrong with this listing? Email {email}",
+    "subject": "{station} (station ID {id})"
+  }
+}
