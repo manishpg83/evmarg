@@ -6,7 +6,9 @@ import { buildApp } from './http/index.ts';
 async function main(): Promise<void> {
   loadEnv();
   const port = apiPort();
-  const pool = createPool(databaseUrl());
+  // Below the 30 s that nginx waits, so that a slow query gives the 503 of the contract. Only here:
+  // imports, migrations and maintainer commands may need longer.
+  const pool = createPool(databaseUrl(), { queryLimitMs: 5_000 });
   const app = buildApp({ pool });
 
   const stop = async (): Promise<void> => {
