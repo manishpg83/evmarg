@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { PoolClient } from 'pg';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { DataProblem } from '../domain/problems.ts';
 import type { StationRecord } from '../domain/records.ts';
 import { testDatabaseUrl } from '../env.ts';
 import {
@@ -23,7 +24,7 @@ import {
   getStation,
 } from './lists.ts';
 import { searchPlaces } from './places.ts';
-import { createPool, inTransaction } from './pool.ts';
+import { createPool, inTransaction, takeLock } from './pool.ts';
 import { heldStations, saveStation, stationsDueForRecheck } from './records.ts';
 import { addReference, holdsReferenceData, loadReference, resetReference } from './reference.ts';
 import { search } from './search.ts';
@@ -33,6 +34,7 @@ import { addTotals } from './totals.ts';
 const pool = createPool(testDatabaseUrl());
 const today = '2026-12-23';
 const by = { staffId: 1, reason: 'Test' };
+const stillRunning = 'Another change is still running';
 
 beforeEach(() => resetReference(pool, today));
 afterAll(() => pool.end());
@@ -449,6 +451,36 @@ describe('areas', () => {
     ]);
   });
 
+  test('an area verified today is saved, and one verified tomorrow is refused', async () => {
+    const verify = (date: string) =>
+      change((c) => setAreaStatus(c, by, 'test-town', 'verified', date, today));
+    const held = async () => {
+      const { rows } = await pool.query(
+        `SELECT status, verified_on AS "verifiedOn" FROM area WHERE slug = 'test-town'`,
+      );
+      return rows[0];
+    };
+    await expect(verify('2026-12-24')).rejects.toThrow('date in the future');
+    expect(await held()).toEqual({ status: 'not_covered', verifiedOn: null });
+    expect(await history('area', 'test-town')).toEqual([]);
+    await verify(today);
+    expect(await held()).toEqual({ status: 'verified', verifiedOn: today });
+  });
+
+  test('without a date an area goes by today in India', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T18:29:59Z'), toFake: ['Date'] });
+    try {
+      const verify = () =>
+        change((c) => setAreaStatus(c, by, 'test-town', 'verified', '2026-12-25'));
+      await expect(verify()).rejects.toThrow('date in the future');
+      vi.setSystemTime(new Date('2026-12-24T18:30:00Z'));
+      await verify();
+      expect(await history('area', 'test-town')).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('wrong changes are refused', async () => {
     await expect(change((c) => setAreaStatus(c, by, 'nowhere', 'verified', today))).rejects.toThrow(
       'no area "nowhere"',
@@ -641,6 +673,56 @@ describe('reference data cannot replace or join real data', () => {
       "SELECT 1 FROM staff WHERE code = 'REAL' UNION ALL SELECT 1 FROM daily_total",
     );
     expect(rows).toHaveLength(2);
+  });
+
+  test('a load that cannot get its locks in time says so, and changes nothing', async () => {
+    const before = await heldStations(pool, 'own');
+    const quick = createPool(testDatabaseUrl(), { queryLimitMs: 1_000 });
+    const other = await pool.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query("INSERT INTO staff (code, name) VALUES ('REAL', 'Someone')");
+      const refusal = { constructor: DataProblem, message: expect.stringContaining(stillRunning) };
+      await expect(loadReference(quick, today)).rejects.toMatchObject(refusal);
+      await expect(addReference(quick, 'growth', today)).rejects.toMatchObject(refusal);
+      const lock = 'LOCK TABLE staff IN SHARE ROW EXCLUSIVE MODE';
+      await expect(
+        inTransaction(pool, (c) => takeLock(c, lock), { lockWaitMs: 100 }),
+      ).rejects.toMatchObject(refusal);
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+      await quick.end();
+    }
+    expect(await heldStations(pool, 'own')).toEqual(before);
+  });
+
+  test('a load and plain SQL that wait for each other: one gives up with a clear message', async () => {
+    const other = await pool.connect();
+    try {
+      await other.query('BEGIN');
+      // The load takes station before staff, so this one holds what the load needs next.
+      await other.query("INSERT INTO staff (code, name) VALUES ('REAL', 'Someone')");
+      // PostgreSQL stops the one whose wait reaches this limit first. This makes that the load.
+      await other.query("SET LOCAL deadlock_timeout = '20s'");
+      const load = loadReference(pool, today).then(
+        () => 'loaded',
+        (error: unknown) => error,
+      );
+      await vi.waitFor(async () => {
+        const { rows } = await pool.query('SELECT 1 FROM pg_locks WHERE NOT granted');
+        expect(rows).not.toEqual([]);
+      }, 10_000);
+      await other.query("UPDATE station SET hidden_at = now(), hidden_reason = 'x'");
+      await other.query('COMMIT');
+      const error = await load;
+      expect(error).toBeInstanceOf(DataProblem);
+      expect((error as Error).message).toContain(stillRunning);
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+    expect((await pool.query("SELECT 1 FROM staff WHERE code = 'REAL'")).rowCount).toBe(1);
   });
 
   test('two loads at once run one after the other, and lose nothing', async () => {

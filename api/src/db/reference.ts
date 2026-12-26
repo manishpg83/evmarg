@@ -15,7 +15,7 @@ import {
   type By,
 } from './changes.ts';
 import { replacePlaces, type PlaceInput } from './places.ts';
-import { inTransaction, type Db } from './pool.ts';
+import { inTransaction, takeLock, type Db } from './pool.ts';
 import { saveStation } from './records.ts';
 
 const folder = resolve(import.meta.dirname, '../../../data/reference');
@@ -128,7 +128,7 @@ async function refuseOtherData(client: PoolClient): Promise<void> {
   refuseInProduction();
   // Nobody else can write until the load ends, so what is checked here is all that gets deleted.
   // Reading goes on.
-  await client.query(`LOCK TABLE ${emptied.join(', ')}, source IN SHARE ROW EXCLUSIVE MODE`);
+  await takeLock(client, `LOCK TABLE ${emptied.join(', ')}, source IN SHARE ROW EXCLUSIVE MODE`);
   const { rows: marks } = await client.query<{ value: string }>(
     'SELECT value FROM app_setting WHERE name = $1',
     [marker],
@@ -197,7 +197,7 @@ async function add(client: PoolClient, name: string, today: string): Promise<voi
           [area.slug, daysAgo(verifiedDaysAgo)],
         );
       }
-      await setAreaStatus(client, by, area.slug, status, daysAgo(verifiedDaysAgo));
+      await setAreaStatus(client, by, area.slug, status, daysAgo(verifiedDaysAgo), today);
     }
   }
   for (const { name: networkName, phone, website } of file.networks) {

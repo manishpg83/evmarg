@@ -34,17 +34,22 @@ export function createPool(
   return pool;
 }
 
-// PostgreSQL's codes for a lock and for a query that took too long.
-const tookTooLong = new Set(['55P03', '57014']);
+// PostgreSQL's codes for a lock and for a query that took too long, and for two that wait for each other.
+const noLock = new Set(['55P03', '57014', '40P01']);
+
+/** Runs a statement that only takes locks. When it cannot get them, it gives up with a DataProblem. */
+export async function takeLock(client: pg.PoolClient, sql: string): Promise<void> {
+  try {
+    await client.query(sql);
+  } catch (error) {
+    if (!noLock.has((error as pg.DatabaseError).code ?? '')) throw error;
+    throw new DataProblem('Another change is still running. Nothing was changed. Try again later.');
+  }
+}
 
 async function waitForTurn(client: pg.PoolClient, lockWaitMs: number): Promise<void> {
   await client.query("SELECT set_config('lock_timeout', $1, true)", [`${lockWaitMs}ms`]);
-  try {
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('evmarg maintainer change'))");
-  } catch (error) {
-    if (!tookTooLong.has((error as pg.DatabaseError).code ?? '')) throw error;
-    throw new DataProblem('Another change is still running. Nothing was changed. Try again later.');
-  }
+  await takeLock(client, "SELECT pg_advisory_xact_lock(hashtext('evmarg maintainer change'))");
 }
 
 const lastSteps = new WeakMap<pg.PoolClient, () => Promise<unknown>>();

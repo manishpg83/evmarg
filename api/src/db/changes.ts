@@ -3,7 +3,7 @@
 import type { LineString, MultiLineString } from 'geojson';
 import type { PoolClient } from 'pg';
 import { areaAt, type Area, type Boundary } from '../domain/areas.ts';
-import { isDate } from '../domain/dates.ts';
+import { dateInIndia, isDate } from '../domain/dates.ts';
 import type { Point } from '../domain/distance.ts';
 import { DataProblem } from '../domain/problems.ts';
 import type { Change } from '../domain/records.ts';
@@ -97,7 +97,8 @@ export async function reassignStations(client: PoolClient, by: By): Promise<Reas
 
 /**
  * Changes an area's status, then assigns stations in overlapping areas again (BR-19). It does not
- * judge whether the status is allowed: check AC-108 first. The date is for "verified" only.
+ * judge whether the status is allowed: check AC-108 first. The date is for "verified" only, and is
+ * refused when it is after today.
  */
 export async function setAreaStatus(
   client: PoolClient,
@@ -105,6 +106,7 @@ export async function setAreaStatus(
   slug: string,
   status: Area['status'],
   verifiedOn: string | null = null,
+  today: string = dateInIndia(),
 ): Promise<Reassigned> {
   const { rows } = await client.query<{ status: string; verifiedOn: string | null }>(
     'SELECT status, verified_on AS "verifiedOn" FROM area WHERE slug = $1',
@@ -117,6 +119,9 @@ export async function setAreaStatus(
   }
   if (verifiedOn !== null && !isDate(verifiedOn)) {
     throw new DataProblem(`"${verifiedOn}" is not a date written YYYY-MM-DD.`);
+  }
+  if (verifiedOn !== null && verifiedOn > today) {
+    throw new DataProblem('An area cannot be verified on a date in the future.');
   }
   await client.query('UPDATE area SET status = $2, verified_on = $3 WHERE slug = $1', [
     slug,
