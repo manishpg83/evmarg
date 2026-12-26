@@ -1,0 +1,99 @@
+{
+  "title": {
+    "device": "Chargers near you",
+    "place": "Chargers near {place}",
+    "city": "Chargers in {area}",
+    "highway": "Chargers on {area}",
+    "rest": "Rest of {state}"
+  },
+  "finding": {
+    "device": "Finding chargers near you",
+    "place": "Finding chargers near {place}",
+    "city": "Finding chargers in {area}",
+    "highway": "Finding chargers on {area}",
+    "area": "Finding chargers in this area"
+  },
+  "newSearch": "New search",
+  "anotherPlace": "Search another place",
+  "searchPlace": "Search near a place",
+  "stationsTitle": "Stations",
+  "stations": "1 station | {count} stations",
+  "networks": "1 network | {count} networks",
+  "found": "{stations} from {networks}",
+  "order": {
+    "here": "Nearest first. Distance is straight line",
+    "from": "Nearest first. Distance is straight line from {point}"
+  },
+  "distance": "{km} km",
+  "showMore": "Show more ({left} left)",
+  "clearFilters": "Clear filters",
+  "leftOut": {
+    "lightVehicleOnly": "Left out: 1 station for two- and three-wheelers only. | Left out: {count} stations for two- and three-wheelers only.",
+    "outOfService": "Left out: 1 station reported out of service. | Left out: {count} stations reported out of service.",
+    "unknownPower": "Left out: 1 station with unknown power. | Left out: {count} stations with unknown power."
+  },
+  "notEvery": "Not every charger is listed.",
+  "partlyCovered": "{area} is partly covered. We have not finished checking it, so some chargers may be missing",
+  "outside": {
+    "device": "You are outside the areas we cover. Only chargers in those areas are listed",
+    "place": "{place} is outside the areas we cover. Only chargers in those areas are listed"
+  },
+  "notCovered": {
+    "named": "We do not cover {name} yet. There may be chargers there that we do not list",
+    "rest": "We do not cover the rest of {state} yet. There may be chargers there that we do not list",
+    "here": "We do not cover this part of {state} yet. There may be chargers near you that we do not list",
+    "state": "We do not cover this state yet.",
+    "stateWithParts": "We do not cover this state yet. We currently cover {parts}",
+    "part": "parts of {state}",
+    "areas": "Covered areas in {state}",
+    "partlyArea": "{area} (partly covered)",
+    "see": "See covered areas"
+  },
+  "none": {
+    "title": "No station matches",
+    "text": "We do not include every network or station, so there may be others.",
+    "wider": "Search within {km} km"
+  },
+  "old": {
+    "offline": "You appear to be offline. These are the results of your last search.",
+    "limit": "Too many searches in a short time. Try again shortly. Your last results are still shown.",
+    "failed": "Something went wrong on our side, so we could not update the results. Your last results are still shown."
+  },
+  "failed": "Something went wrong on our side, so we could not search. This does not mean there are no chargers.",
+  "unknownArea": "We do not have an area at this web address. Check the address or choose an area from the list.",
+  "placeNotFoundIn": "We could not find that place in {states}. Search for it again, or browse by state.",
+  "placeNotFound": "We could not find that place. Search for it again, or browse by state.",
+  "controls": {
+    "radius": "Radius",
+    "km": "{km} km",
+    "network": "Network",
+    "connector": "Connector",
+    "allNetworks": "All",
+    "anyConnector": "Any",
+    "chosen": "{count} chosen",
+    "view": "Show results as",
+    "list": "List",
+    "map": "Map",
+    "allFilters": "All filters",
+    "allFiltersChanged": "All filters ({count} changed)"
+  },
+  "filters": {
+    "title": "Filters",
+    "close": "Close filters",
+    "closeShort": "Close",
+    "loading": "Loading the networks and connectors",
+    "failed": "Something went wrong on our side, so we could not load the networks and connectors.",
+    "networkHelp": "None chosen means all are shown.",
+    "connectorHelp": "Shows stations with at least one of these.",
+    "lightConnector": "{connector} (two- and three-wheelers)",
+    "power": "Minimum power",
+    "powerHelp": "Must be met by a connector you chose.",
+    "anyPower": "Any power",
+    "powerFrom": "{kw} kW or more",
+    "more": "Also",
+    "hideOutOfService": "Hide stations reported out of service",
+    "includeLightVehicle": "Include chargers for two- and three-wheelers",
+    "show": "Show 1 station | Show {count} stations",
+    "showAny": "Show stations"
+  }
+}
