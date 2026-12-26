@@ -568,9 +568,8 @@ describe('FC-12, limits over HTTP', () => {
     expect((await ask(from('9.9.8.1'))).status).toBe(200);
   });
 
-  // DEFECT T10-R1-1. "Invalid requests count too" in the contract. When this is mended, the test turns
-  // red: then change test.fails to test.
-  test.fails.each(['/stations/%zz', `/stations/${'A'.repeat(101)}`])(
+  // Was defect T10-R1-1, mended in T23. "Invalid requests count too" in the contract.
+  test.each(['/stations/%zz', `/stations/${'A'.repeat(101)}`])(
     'invalid address %s counts too',
     async (path) => {
       const one = from('203.0.113.8');
@@ -656,8 +655,8 @@ describe('AC-36, AC-66 and AC-91, daily totals', () => {
     expect(await totals()).toMatchObject({ 'search test-city': 5 });
   });
 
-  // DEFECT T10-R1-2. finish() promises at most 5 s, but waits for the query that is running.
-  test.fails('the API stops within 10 s when a total cannot be saved', async () => {
+  // Was defect T10-R1-2, mended in T23: finish() waited for the query that was running.
+  test('the API stops within 10 s when a total cannot be saved', async () => {
     await find(at(0), 5, {}, 'new');
     await restart();
     const other = await owner.connect();

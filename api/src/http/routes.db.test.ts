@@ -314,10 +314,38 @@ describe('daily totals', () => {
     try {
       expect((await find(at(0), 5, {}, 'new')).ids).toBe('T1 T2');
       expect(await savedTotals()).toEqual({});
-      expect(lines.join('')).toContain('totals_not_saved');
+      const line = lines.map((text) => JSON.parse(text)).find(({ lost }) => lost !== undefined);
+      expect(line).toMatchObject({ msg: 'totals_not_saved', code: '42501' });
+      expect(line.lost).toBeGreaterThan(0);
     } finally {
       await owner.query('GRANT INSERT ON daily_total TO evmarg_api');
     }
+  });
+
+  test('that wait for a locked row do not hold up the stop, and the log says how many', async () => {
+    await find(at(0), 5, {}, 'new');
+    await savedTotals();
+    lines.length = 0;
+    app = buildApp({
+      pool: api.pool,
+      today: () => today,
+      log: { write: (line) => void lines.push(line) },
+    });
+    const other = await owner.connect();
+    try {
+      await other.query('BEGIN; UPDATE daily_total SET count = count');
+      await search(at(0), 5, 3);
+      const started = performance.now();
+      await app.close();
+      expect(performance.now() - started).toBeLessThan(5_000);
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+    // Each of these searches adds two totals: the search, and that it found several networks.
+    expect(lines.map((text) => JSON.parse(text))).toMatchObject([
+      { msg: 'totals_not_saved', type: 'stopping', lost: 6 },
+    ]);
   });
 });
 

@@ -373,6 +373,32 @@ describe('rate limits', () => {
     },
   );
 
+  const long = 'A'.repeat(101);
+  test.each(['/stations/%zz', '/states/%zz', '/%zz', `/stations/${long}`, `/states/${long}`])(
+    'the invalid address %s counts for the driver who sent it',
+    async (path) => {
+      const { app, queries, lines } = start(null, { now: () => 0 });
+      const ask = (address: string) => app.inject({ url: base + path, ...from(address) });
+      for (let i = 0; i < 300; i += 1) {
+        const answer = await ask('203.0.113.7');
+        expect(answer.statusCode).toBe(400);
+        if (i === 0) expectContract('get', '/stations/{stationId}', answer);
+      }
+      expect(queries).toEqual([]);
+      const refused = await ask('198.51.100.1, 203.0.113.7');
+      expect(refused.statusCode).toBe(429);
+      expectContract('get', '/stations/{stationId}', refused);
+      expect(refused.headers['retry-after']).toBe('60');
+      expect(queries.join()).toMatch(/^INSERT INTO daily_total [^;]*$/);
+      // The same limit as every other GET, and only for this driver.
+      expect((await app.inject({ url: `${base}/health`, ...from('203.0.113.7') })).statusCode).toBe(
+        429,
+      );
+      expect((await ask('203.0.113.8')).statusCode).toBe(400);
+      expect(lines.join('')).not.toMatch(/zz|AAA|203\.0\.113/);
+    },
+  );
+
   test('the four limits are apart, and all GET share one', async () => {
     const { app } = start(null, { now: () => 0 });
     for (let i = 0; i < 61; i += 1) await app.inject({ method: 'POST', url: `${base}/searches` });

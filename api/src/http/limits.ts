@@ -1,7 +1,25 @@
 // The rate limits of the contract, counted in memory (FC-12).
+import type { IncomingMessage } from 'node:http';
 import { isIPv6 } from 'node:net';
 
 const windowMs = 60_000;
+const loopback = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/**
+ * The visitor's address. nginx runs on this server and puts it in X-Forwarded-For. Only what nginx
+ * itself wrote there counts, which is the last address. Fastify's request.ip is not used: when
+ * Fastify itself refuses an address, it ignores trustProxy and gives the address of nginx.
+ */
+export function addressOf({ socket, headers }: IncomingMessage): string {
+  const direct = socket.remoteAddress ?? '';
+  if (!loopback.has(direct)) return direct;
+  return (
+    String(headers['x-forwarded-for'] ?? '')
+      .split(',')
+      .at(-1)!
+      .trim() || direct
+  );
+}
 
 /**
  * Who a request is counted for: an IPv4 address in full, an IPv6 address by its /64 network,

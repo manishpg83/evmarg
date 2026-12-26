@@ -1,5 +1,10 @@
 import type { Pool } from 'pg';
-import Fastify, { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, {
+  LogController,
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+} from 'fastify';
 import {
   coveredStates,
   getAboutData,
@@ -30,7 +35,7 @@ import {
   Refused,
   sendError,
 } from './errors.ts';
-import { clientOf, createLimit } from './limits.ts';
+import { addressOf, clientOf, createLimit } from './limits.ts';
 import { map } from './map.ts';
 import { createTotalsWriter } from './totals.ts';
 
@@ -46,7 +51,6 @@ export interface HttpOptions {
 
 const base = '/api/v1';
 const health = `${base}/health`;
-const loopback = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 /** Builds the API without listening. api/src/server.ts calls it. */
 export function buildApp({
@@ -57,15 +61,15 @@ export function buildApp({
 }: HttpOptions): FastifyInstance {
   const app = Fastify({
     bodyLimit: 8 * 1024,
-    // nginx runs on this server and puts the visitor's address in X-Forwarded-For. Only what nginx
-    // itself wrote there counts, which is the last address.
-    trustProxy: (address, hop) => hop === 0 && loopback.has(address),
     // The default line of each request holds the address and the path, which must not be logged.
     logController: new LogController({ disableRequestLogging: true }),
     genReqId: newRequestId,
     logger: log && { level: 'info', ...(log !== true && { stream: log }) },
     // Fastify and Node answer some requests themselves, without the error body of the contract.
-    frameworkErrors: answerError,
+    // An address with a wrong %, or a part over 100 letters, never reaches the hook that counts.
+    frameworkErrors: (error, request, reply) => {
+      if (!refuseOverLimit(request, reply)) answerError(error, request, reply);
+    },
     clientErrorHandler: answerUnreadable,
     // While the API stops, it finishes the requests that still arrive on open connections.
     return503OnClosing: false,
@@ -82,8 +86,11 @@ export function buildApp({
 
   const db = watched(pool);
   const states = createStatesCache(db);
-  const totals = createTotalsWriter(db, (error) =>
-    app.log.error(forLog(error), 'totals_not_saved'),
+  const totals = createTotalsWriter(db, (lost, error) =>
+    app.log.error(
+      { ...(error === undefined ? { type: 'stopping' } : forLog(error)), lost },
+      'totals_not_saved',
+    ),
   );
   app.addHook('onClose', () => totals.finish());
 
@@ -98,14 +105,19 @@ export function buildApp({
     return method === 'POST' ? postLimits.get(routeOptions.url ?? '') : undefined;
   };
 
+  /** Counts the request. Over the limit, it sends the 429 and returns true. */
+  const refuseOverLimit = (request: FastifyRequest, reply: FastifyReply): boolean => {
+    const wait = limitOf(request)?.(clientOf(addressOf(request.raw))) ?? 0;
+    if (wait === 0) return false;
+    totals.add(today(), [{ metric: 'request_refused', bucket: 'all' }]);
+    sendError(reply.header('Retry-After', wait), 'rate_limited');
+    return true;
+  };
+
   // This runs before the body is read, so that invalid requests count too and cost little.
   app.addHook('onRequest', async (request, reply) => {
     reply.headers({ 'X-Request-Id': request.id, 'Cache-Control': 'no-store' });
-    const wait = limitOf(request)?.(clientOf(request.ip)) ?? 0;
-    if (wait > 0) {
-      totals.add(today(), [{ metric: 'request_refused', bucket: 'all' }]);
-      return sendError(reply.header('Retry-After', wait), 'rate_limited');
-    }
+    if (refuseOverLimit(request, reply)) return reply;
     if (request.raw.httpVersion === '1.1' && request.headers.host === undefined) {
       return sendError(reply, 'invalid_request');
     }
