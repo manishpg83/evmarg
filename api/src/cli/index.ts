@@ -1,21 +1,27 @@
 import type { Command } from 'commander';
-import { addNotBuiltYet } from '../command.ts';
+import { addAreaCommand } from './area.ts';
+import { addGeoCommand } from './geo.ts';
+import { addLaunchCheckCommand } from './launch.ts';
+import { addNetworkCommand } from './network.ts';
+import { addPlacesCommand } from './place.ts';
+import { addSettingCommand } from './setting.ts';
+import { addLeadsCommand, addSourceCommand } from './source.ts';
+import { addStaffCommand } from './staff.ts';
+import { addRecheckCommand, addStationCommand } from './station.ts';
+import { addTotalsCommand } from './totals.ts';
 
-/** Every evmarg command except import. Task T12 owns this folder and replaces the list below. */
+/** Every evmarg command except import (architecture, section 6). */
 export function addCommands(program: Command): void {
-  const names = [
-    'station',
-    'recheck',
-    'area',
-    'geo',
-    'network',
-    'source',
-    'leads',
-    'places',
-    'setting',
-    'totals',
-    'staff',
-    'launch-check',
-  ];
-  for (const name of names) addNotBuiltYet(program, name, 'T12');
+  addStationCommand(program);
+  addRecheckCommand(program);
+  addAreaCommand(program);
+  addGeoCommand(program);
+  addNetworkCommand(program);
+  addSourceCommand(program);
+  addLeadsCommand(program);
+  addPlacesCommand(program);
+  addSettingCommand(program);
+  addTotalsCommand(program);
+  addStaffCommand(program);
+  addLaunchCheckCommand(program);
 }

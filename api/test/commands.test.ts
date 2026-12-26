@@ -23,10 +23,11 @@ test('an unknown command is bad input', () => {
   expect(run('evmarg.ts', 'nonsense').status).toBe(2);
 });
 
-test('a command that is not built yet fails and says so', () => {
-  const { status, stderr } = run('evmarg.ts', 'recheck', 'list', '--csv');
-  expect(status).toBe(4);
-  expect(stderr).toContain('NOT BUILT YET');
+test('a command without its database fails and says which variable is missing', () => {
+  const { status, stdout, stderr } = run('evmarg.ts', 'recheck', 'list', '--csv');
+  expect([status, stdout]).toEqual([4, '']);
+  expect(stderr).toContain('DATABASE_URL is not set');
+  expect(stderr).not.toContain('    at ');
 });
 
 test.each([
@@ -44,7 +45,7 @@ test.each([
 test.each([
   ['server.ts', [], 1, 'DATABASE_URL is not set'],
   ['migrate.ts', ['up'], 1, 'DATABASE_URL is not set'],
-  ['evmarg.ts', ['recheck', 'list'], 4, 'NOT BUILT YET'],
+  ['evmarg.ts', ['recheck', 'list'], 4, 'DATABASE_URL is not set'],
   ['db/seed-reference.ts', [], 1, 'Nothing was loaded'],
 ])('%s %s also runs through a link to its folder', (file, args, code, message) => {
   const folder = mkdtempSync(join(tmpdir(), 'evmarg-link-'));
