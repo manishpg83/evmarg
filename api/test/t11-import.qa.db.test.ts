@@ -1,6 +1,6 @@
 // QA for T11: the station import, tested from the requirements. Everything in it is invented.
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -1078,6 +1078,78 @@ describe('the command', () => {
       expect(await station('D1')).toBeDefined();
     },
   );
+
+  describe('T28, R4: the output fails, but not because the reader stopped', () => {
+    /** The output is a file that is open only for reading, so writing to it fails. */
+    const unwritable = (input: Buffer, ...args: string[]) => {
+      const stdout = openSync(program, 'r');
+      try {
+        return spawnSync(process.execPath, [program, 'import', ...args], {
+          input,
+          encoding: 'utf8',
+          env,
+          stdio: ['pipe', stdout, 'pipe'],
+        });
+      } finally {
+        closeSync(stdout);
+      }
+    };
+    const cutOff = /^The report could not be shown completely \(E[A-Z]+\)\. Nothing was changed\./;
+    beforeEach(() => pool.query("UPDATE staff SET os_user = $1 WHERE code = 'TEST-M1'", [account]));
+
+    test.each([[[]], [['--json']]])('trial run %j: a message and 4', async (more) => {
+      const before = await stations();
+      const result = unwritable(csvFile([row(dated)]), 'check', '--source', 'own', ...more);
+      expect(result.stderr).toMatch(cutOff);
+      expect(result.stderr).not.toContain('was applied');
+      expect(result.status).toBe(4);
+      expect(await stations()).toEqual(before);
+    });
+
+    test('a refused trial run and a refused import keep 1', { timeout: 90_000 }, async () => {
+      const noneUsable = csvFile([row({ ...dated, name: '' })]);
+      const trial = unwritable(noneUsable, 'check', '--source', 'own');
+      expect(trial.stderr).toMatch(new RegExp(cutOff, 'm'));
+      expect(trial.stderr).toContain('Refused by a rule');
+      expect(trial.status).toBe(1);
+      const wrongCode = unwritable(csvFile([row(dated)]), ...applying, 'x');
+      expect(wrongCode.stderr).toMatch(new RegExp(cutOff, 'm'));
+      expect(wrongCode.stderr).toContain('Refused by a rule');
+      expect(wrongCode.status).toBe(1);
+      expect(await station('D1')).toBeUndefined();
+    });
+
+    test('an applied import: 0, and where the report is (R3)', { timeout: 90_000 }, async () => {
+      const bytes = csvFile([row(dated)]);
+      const { stdout } = evmarg(bytes, 'check', '--source', 'own');
+      const done = unwritable(bytes, ...applying, /Plan code: (\S+)/.exec(stdout)![1]!);
+      expect(done.stderr).toBe(
+        'The import was applied, but its report could not be shown completely. The database keeps ' +
+          'the whole report, in the table import_run. Do not apply the file again.\n',
+      );
+      expect(done.status).toBe(0);
+      expect(await station('D1')).toBeDefined();
+      // The message is true: the whole report is there.
+      expect((await runs()).at(-1)).toMatchObject({
+        outcome: 'applied',
+        report: { added: [expect.objectContaining({ id: 'D1' })] },
+      });
+    });
+
+    test('the reader stops early (EPIPE): no message, 0', { timeout: 90_000 }, async () => {
+      const rows = Array.from({ length: 5_000 }, (_, i) => ({ station_id: `P${i}`, name: 'x' }));
+      const child = spawn(process.execPath, [program, 'import', 'check', '--source', 'own'], {
+        env,
+      });
+      let stderr = '';
+      child.stderr.on('data', (data: Buffer) => (stderr += data.toString()));
+      // Like "| head": reads the beginning, then closes.
+      child.stdout.once('data', () => child.stdout.destroy());
+      const status = new Promise((done) => child.on('close', done));
+      child.stdin.end(csvFile([row(dated), ...rows]));
+      expect([await status, stderr]).toEqual([0, '']);
+    });
+  });
 
   test(
     'N1: when the last step of saving fails, nothing is saved and it does not say applied',

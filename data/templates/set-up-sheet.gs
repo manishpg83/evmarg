@@ -160,7 +160,10 @@ function fillTab_(file, lists, names, tabName, columns) {
     }
     if (REVIEW_COLUMNS.indexOf(column) >= 0) {
       // Such as "AS2:AS": to the end of the column, for rows that are added later.
-      var letters = tab.getRange(1, index + 1).getA1Notation().replace('1', '');
+      var letters = tab
+        .getRange(1, index + 1)
+        .getA1Notation()
+        .replace('1', '');
       var all = tab.getRange(letters + '2:' + letters);
       onlyMe_(all.protect().setDescription('Only reviewers: ' + column));
     }

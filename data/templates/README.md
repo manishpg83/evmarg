@@ -16,12 +16,15 @@ accounts, Google often fails to open the script page.
 
 1. Open <https://sheets.google.com> and make a new, blank Google Sheet. Give it a name.
 2. Choose Extensions, Apps Script. A page opens with a file `Code.gs`. Delete everything in it.
-3. Open `set-up-sheet.gs` from this folder in a text editor, such as Notepad. Copy all of it, paste it into
-   the empty `Code.gs`, and save with Ctrl+S.
+3. Open `set-up-sheet.gs` from this folder in Notepad: right-click the file, then "Open with". Copy all of
+   it (Ctrl+A, Ctrl+C), paste it into the empty `Code.gs` (Ctrl+V), and save with Ctrl+S.
 4. Above the text, `setUpSheet` must be chosen beside "Debug". Press Run.
-5. The first time, Google asks for permission: choose "Review permissions", the same account, and "Allow".
-   Google may warn that it has not verified this app, because the script is your own copy. Then choose
-   "Advanced" and "Go to ... (unsafe)". The script can use only this one sheet and sends nothing anywhere.
+5. The first time, Google asks for permission. The screens can differ a little:
+   - Choose "Review permissions", then the same account.
+   - Google may warn that it has not verified this app, because the script is your own copy. Then choose
+     "Advanced" and "Go to ... (unsafe)". The script can use only this one sheet and sends nothing anywhere.
+   - If there is a box to tick, tick it. Without this permission the script stops.
+   - Choose "Allow" or "Continue".
 6. Wait for "Execution completed" below the text. Go back to the sheet. It now has the tabs **Stations**,
    **Lists** and **Network contacts**. An empty first tab may be left over, and you can delete it.
 7. If an error appears instead, or "There is already a tab", the sheet may not be complete. Do not use it.
@@ -33,12 +36,18 @@ accounts, Google often fails to open the script page.
 9. Choose Share. Add each person by their email address, as Editor. Under "General access", keep
    "Restricted". Never use "Anyone with the link".
 10. Choose Data, Protect sheets and ranges. Four ranges of the Stations tab are called "Only reviewers".
-    For each one, click it, choose "Set permissions", and add the reviewers. Leave the others as they are.
+    For each one, click it, choose "Set permissions", tick the reviewers, and press Done. Leave the others
+    as they are.
 11. In the **Stations** tab, fill in `station_id` for the next stations in advance: GJ0001, GJ0002 and so on.
 
-The tab has 1,000 rows, which is enough for 999 stations. When it gets full, do not add rows at the bottom,
-because they may have no lists and no protection. Click the last row, choose Insert, Rows, "Insert 1 row
-above", and check that its `status` cell offers the list.
+The Stations tab has 1,000 rows, which is enough for 999 stations. When it gets full, do not add rows at the
+bottom, because they may have no lists and no protection. Only the owner of the sheet, which is the account
+that made it, adds rows:
+
+1. Click the number of the last row, at the left. Choose Insert, Rows, "Insert 1 row above".
+2. In the new row, check that the `status` cell offers the list.
+3. Ask a collector to type something in the `reviewer` cell of the new row. Google must refuse it. If it does
+   not, do not use the row, and tell the maintainer.
 
 A new area or network must be added at the end of its column in the Lists tab before it can be chosen. Area
 names must be the same as on the site, which are those in `data/geo/areas.geojson`.

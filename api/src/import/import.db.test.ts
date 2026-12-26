@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { resolve } from 'node:path';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -692,8 +692,36 @@ describe('evmarg import', { timeout: 120_000 }, () => {
     child.stdin.end(file);
     const code = await new Promise((done) => child.on('close', done));
     expect(told).toContain('The import was applied, but its report could not be shown');
+    expect(told).toContain('in the table import_run');
     expect(code).toBe(0);
     expect(await own('D1')).toBeDefined();
+  });
+
+  test('a trial run says when its report is cut off, but not when the reader stops early', async () => {
+    await beMaintainer();
+    const args = [program, 'import', 'check', '--source', 'own'];
+    // Opened only for reading, so writing the report to it fails.
+    const readOnly = openSync(program, 'r');
+    try {
+      const cut = spawnSync(process.execPath, args, {
+        input: file,
+        encoding: 'utf8',
+        env,
+        stdio: ['pipe', readOnly, 'pipe'],
+      });
+      expect(cut.stderr).toMatch(/^The report could not be shown completely \(E[A-Z]+\)\. Nothing/);
+      expect(cut.status).toBe(4);
+    } finally {
+      closeSync(readOnly);
+    }
+
+    const child = spawn(process.execPath, args, { env });
+    child.stdout.destroy();
+    let told = '';
+    child.stderr.setEncoding('utf8').on('data', (text: string) => (told += text));
+    child.stdin.end(file);
+    const code = await new Promise((done) => child.on('close', done));
+    expect([told, code]).toEqual(['', 0]);
   });
 
   test('exit codes 2 and 3', async () => {

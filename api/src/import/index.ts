@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { CommandError } from '../command.ts';
+import { CommandError, exitCode } from '../command.ts';
 import { asCommandError, checkReason, requireMaintainer, withDatabase } from './maintainer.ts';
 import { readAll } from './read-csv.ts';
 import { reportText, type Report } from './report.ts';
@@ -28,10 +28,19 @@ export function print(report: Report, planCode: string | null, json: boolean | u
   const notShown = (): void =>
     console.error(
       'The import was applied, but its report could not be shown completely. ' +
-        'The report is kept in the import history. Do not apply the file again.',
+        'The database keeps the whole report, in the table import_run. Do not apply the file again.',
     );
-  // When the reader stops early, as "| head" does, the work is still done.
-  process.stdout.on('error', () => applied && notShown());
+  process.stdout.on('error', ({ code }: NodeJS.ErrnoException) => {
+    if (applied) return notShown();
+    // The reader stopped early, as "| head" does. That is no mistake.
+    if (code === 'EPIPE') return;
+    console.error(
+      `The report could not be shown completely (${code ?? 'unknown cause'}). ` +
+        'Nothing was changed. Run the command again.',
+    );
+    // A refused import keeps its own exit code.
+    process.exitCode ??= exitCode.systemFailure;
+  });
   try {
     process.stdout.write(
       json ? `${JSON.stringify({ ...report, planCode })}\n` : reportText(report, planCode),
