@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import type { VueWrapper } from '@vue/test-utils';
 import { expect, test, vi } from 'vitest';
@@ -46,6 +48,22 @@ test('AC-54: covered areas with their status, and the numbers of each network', 
   expect(site.text()).toContain('Other networks and stations exist and are not yet included.');
 });
 
+test('at 360 pixels a number such as "25 stations" does not break over two lines', async () => {
+  const site = await open();
+  const counts = site.findAll('dd.count').map((count) => count.text());
+  expect(counts).toEqual([
+    '3 stations',
+    '2 stations',
+    '1 station',
+    '3 stations',
+    '3 stations',
+    'None listed',
+  ]);
+  // The test browser has no layout, so this only guards the rule that keeps a number whole.
+  const styles = readFileSync(resolve(import.meta.dirname, 'Networks.vue'), 'utf8');
+  expect(styles).toMatch(/\.count \{\s+flex: 0 0 auto;/);
+});
+
 test('AC-54: with two states the state of each area is named', async () => {
   const site = await open('two-states');
   expect(lines(site)[0]).toContainEqual(['Test City 2, Test State 2', '1 station']);
@@ -72,8 +90,11 @@ test('a failure can be tried again', async () => {
   const site = await open('server-error');
   expect(site.get('main [role=alert]').text()).toContain('we could not load the networks');
   mockApi.play();
-  await site.get('main button').trigger('click');
+  const again = site.get<HTMLElement>('main button');
+  again.element.focus();
+  await again.trigger('click');
   await vi.waitFor(() => expect(site.text()).toContain('N2'));
+  expect(document.activeElement).toBe(site.get('h1').element);
 });
 
 test('it says that it is loading', async () => {

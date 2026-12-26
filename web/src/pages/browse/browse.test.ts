@@ -79,8 +79,11 @@ test.each(['/states', '/in/test-state'])('%s: a failure can be tried again', asy
   const site = await open(path, 'server-error');
   expect(site.get('main [role=alert]').text()).toContain('we could not load the areas');
   mockApi.play();
-  await site.get('.actions button').trigger('click');
+  const again = site.get<HTMLElement>('.actions button');
+  again.element.focus();
+  await again.trigger('click');
   await vi.waitFor(() => expect(site.findAll('main li').length).toBeGreaterThan(0));
+  expect(document.activeElement).toBe(site.get('h1').element);
   expect(site.find('main [role=alert]').exists()).toBe(false);
 });
 

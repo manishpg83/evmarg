@@ -273,6 +273,76 @@ test.each([
   },
 );
 
+test.each(['places-down', 'limit', 'offline'] as Scenario[])(
+  'FC-5, FC-7: after %s, Search asks again for the same text',
+  async (mock) => {
+    const { site, router } = await openHome();
+    mockApi.play(mock);
+    await type(site, 'test city');
+    expect(placeSearches()).toHaveLength(1);
+    // Still down: it asks, and the message stays.
+    await site.get('form').trigger('submit');
+    await vi.waitFor(() => expect(placeSearches()).toHaveLength(2));
+    await flushPromises();
+    expect(site.find('#place-message .message').exists()).toBe(true);
+    mockApi.play();
+    await site.get('form').trigger('submit');
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+    expect(searchOrigin.value).toMatchObject({ placeId: 'test-city' });
+  },
+);
+
+test('FC-7: after "Try again" for places the keyboard goes on from the place field', async () => {
+  const { site } = await openHome();
+  mockApi.play('places-down');
+  await type(site, 'tes');
+  const again = site.get<HTMLElement>('#place-message button');
+  again.element.focus();
+  await again.trigger('click');
+  await vi.waitFor(() => expect(placeSearches()).toHaveLength(2));
+  await flushPromises();
+  // It failed again, so the button is still there.
+  expect(document.activeElement).toBe(again.element);
+  mockApi.play();
+  await again.trigger('click');
+  await vi.waitFor(() => expect(suggestions(site)).toHaveLength(3));
+  expect(document.activeElement?.id).toBe('place');
+});
+
+test('"Try again" for places leaves the keyboard where the driver has moved it', async () => {
+  const { site } = await openHome();
+  mockApi.play('places-down');
+  await type(site, 'tes');
+  mockApi.play();
+  await site.get('#place-message button').trigger('click');
+  (useButton(site).element as HTMLElement).focus();
+  await vi.waitFor(() => expect(suggestions(site)).toHaveLength(3));
+  expect(document.activeElement).toBe(useButton(site).element);
+});
+
+test('FC-5: after "Try again" for the location the keyboard goes on from its button', async () => {
+  const { site } = await openHome();
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  await useButton(site).trigger('click');
+  online.mockReturnValue(true);
+  const again = site.get<HTMLElement>('.message button');
+  again.element.focus();
+  await again.trigger('click');
+  await flushPromises();
+  expect(ask).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(useButton(site).element);
+});
+
+test('after "Try again" for the areas the keyboard goes on from their section', async () => {
+  const { site } = await openHome('server-error');
+  mockApi.play();
+  const again = site.get<HTMLElement>('main section:last-child button');
+  again.element.focus();
+  await again.trigger('click');
+  await vi.waitFor(() => expect(site.text()).toContain('Now covering parts of Test State'));
+  expect(document.activeElement).toBe(site.get('main section:last-child').element);
+});
+
 test('FC-5: without a connection both ways to search say so', async () => {
   const { site } = await openHome();
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);

@@ -20,7 +20,7 @@ const parts = computed(() =>
 </script>
 
 <template>
-  <section class="coverage-section">
+  <section class="coverage-section" tabindex="-1">
     <div class="column">
       <template v-if="site">
         <h2>{{ states.length ? t('home.coverage.title', { parts }) : t('home.coverage.none') }}</h2>
@@ -56,6 +56,11 @@ const parts = computed(() =>
 <style scoped>
 .coverage-section {
   padding: var(--s-4);
+}
+
+/* Focused by LoadFailure.vue after "Try again", never by Tab. */
+.coverage-section:focus {
+  outline: none;
 }
 
 .column {

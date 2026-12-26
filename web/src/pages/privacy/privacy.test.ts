@@ -20,6 +20,19 @@ test('AC-46: it says what is sent, kept on the device, and logged', async () => 
   expect(text).toContain('EVMarg is run by [Legal name of the owner].');
 });
 
+test('AC-36, AC-66: it names everything that the daily totals count', async () => {
+  const text = (await open()).get('main').text();
+  expect(text).toContain(
+    'we count searches, searches with no result, searches that find two or more networks, ' +
+      'areas opened, stations opened, Directions presses and refused requests',
+  );
+});
+
+test('AC-70: the Hindi test text names the same daily totals', async () => {
+  const { site } = await openPage('/privacy', { locale: 'hi-test' });
+  expect(site.text()).toContain('बिना नतीजे वाली खोजें, दो या ज़्यादा नेटवर्क वाली खोजें');
+});
+
 test('the position is kept in the session storage of the tab, and in no cookie, as the page says', async () => {
   searchOrigin.value = { kind: 'device', lat: 0.01, lon: 0.02 };
   await open();

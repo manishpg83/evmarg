@@ -118,9 +118,7 @@ describe('after a failed place search', () => {
     expect(searchOrigin.value).toMatchObject({ kind: 'place', name: 'Test Village' });
   });
 
-  // Known defect D1 in .agency/reports/T4-r1-qa.md: "Search" sends nothing and shows nothing new.
-  // These tests turn red when it is repaired. Then change "test.fails.each" to "test.each".
-  test.fails.each(failures)('%s: "Search" asks again', async (scenario) => {
+  test.each(failures)('FC-5, FC-7, %s: "Search" asks again', async (scenario) => {
     const { site, before } = await failThenRecover(scenario);
     await site.get('form').trigger('submit');
     await vi.waitFor(() => expect(placeRequests()).toBe(before + 1));

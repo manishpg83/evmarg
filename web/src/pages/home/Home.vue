@@ -50,6 +50,19 @@ function locate(): void {
   if (!offline.value) find();
 }
 
+/** The "Try again" that was pressed goes away when it works. The keyboard then goes on from "to". */
+async function keepFocus(to: () => HTMLElement | null): Promise<void> {
+  await nextTick();
+  if (document.activeElement === document.body) to()?.focus({ preventScroll: true });
+}
+async function locateAgain(): Promise<void> {
+  locate();
+  await keepFocus(() => document.querySelector<HTMLElement>(useButton));
+}
+async function searchAgain(): Promise<void> {
+  if (await search()) await keepFocus(() => field.value);
+}
+
 // The browser's v-model waits for the end of a word on many phone keyboards, so read each change.
 function type(event: Event): void {
   text.value = (event.target as HTMLInputElement).value;
@@ -62,7 +75,8 @@ function type(event: Event): void {
 async function submit(): Promise<void> {
   tooShort.value = !longEnough.value;
   if (tooShort.value) return;
-  if (!current.value && !(await search())) return;
+  // Also after a failure: the service or the connection may be back (FC-5, FC-7).
+  if ((!current.value || error.value) && !(await search())) return;
   const found = places.value ?? [];
   // The results name the place the driver chose, so an incomplete name goes to the suggestions.
   const typed = text.value.trim().toLocaleLowerCase();
@@ -93,7 +107,7 @@ watch(location, async (now) => {
         <div role="status">
           <BaseMessage v-if="offline" kind="warning">
             <p>{{ t('home.offline') }}</p>
-            <BaseButton @click="locate">{{ t('app.tryAgain') }}</BaseButton>
+            <BaseButton @click="locateAgain">{{ t('app.tryAgain') }}</BaseButton>
           </BaseMessage>
           <BaseMessage
             v-else-if="location === 'refused' || location === 'not-found'"
@@ -145,7 +159,7 @@ watch(location, async (now) => {
             :too-short="tooShort"
             :found="places?.length"
             :error="error"
-            @retry="search"
+            @retry="searchAgain"
           />
           <template v-if="places?.length">
             <ul ref="suggestions" class="suggestions" :aria-label="t('home.place.list')">

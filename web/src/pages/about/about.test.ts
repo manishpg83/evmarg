@@ -73,8 +73,11 @@ test('the explanations stay when the sources cannot be loaded, and they can be a
   expect(site.text()).toContain('How stations are checked');
   expect(site.text()).toContain('We could not load the date of the station list.');
   mockApi.play();
-  await site.get('main .actions button').trigger('click');
+  const again = site.get<HTMLElement>('main .actions button');
+  again.element.focus();
+  await again.trigger('click');
   await vi.waitFor(() => expect(site.text()).toContain('18 December 2026'));
+  expect(document.activeElement?.textContent).toBe('Sources and credits');
 });
 
 test('the text appears together with the data, so that Back and #coverage keep their place', async () => {

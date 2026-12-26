@@ -28,7 +28,7 @@
   },
   "totals": {
     "title": "Daily totals",
-    "text": "For each day we count searches, areas opened, stations opened, Directions presses and refused requests. We count searches by the area they fall in. The totals contain no IP address, device identifier or coordinates."
+    "text": "For each day we count searches, searches with no result, searches that find two or more networks, areas opened, stations opened, Directions presses and refused requests. We count searches by the area they fall in. The totals contain no IP address, device identifier or coordinates."
   },
   "email": {
     "title": "If you email us",

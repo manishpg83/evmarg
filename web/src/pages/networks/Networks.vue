@@ -53,11 +53,11 @@ function countIn({ byArea }: Network, { slug, state }: Area): string {
             <dl>
               <div>
                 <dt>{{ t('networks.allAreas') }}</dt>
-                <dd>{{ t('networks.stations', network.stationCount) }}</dd>
+                <dd class="count">{{ t('networks.stations', network.stationCount) }}</dd>
               </div>
               <div v-for="area in data.areas" :key="`${area.state.slug}/${area.slug}`">
                 <dt>{{ nameOf(area) }}</dt>
-                <dd>{{ countIn(network, area) }}</dd>
+                <dd class="count">{{ countIn(network, area) }}</dd>
               </div>
               <div>
                 <dt>{{ t('networks.live') }}</dt>
@@ -123,21 +123,30 @@ dl {
 
 dl div {
   display: flex;
-  gap: var(--s-4);
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 var(--s-4);
   padding: var(--s-1) 0;
   border-top: 1px solid var(--c-line);
 }
 
+/* Only as wide as the longest word needs, so that a line breaks between words. When both parts do
+   not fit beside each other, as with large text, the second one goes below. */
 dt,
 dd {
-  min-width: 0;
+  flex: 1 1 min-content;
+  max-width: 100%;
 }
 
 dd {
   margin: 0;
   font-weight: 700;
   text-align: right;
+}
+
+/* "25 stations" stays on one line. */
+.count {
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .counting {

@@ -1,5 +1,6 @@
 import { flushPromises } from '@vue/test-utils';
 import { expect, test, vi } from 'vitest';
+import { defineComponent, h, ref, type VNode } from 'vue';
 import { api, ApiError, type StationSummary } from '../api/client.ts';
 import { mockApi, openPart, setUpPageTests } from '../testing.ts';
 import BaseButton from './BaseButton.vue';
@@ -62,6 +63,60 @@ test.each([
   expect(part.get('[role=alert]').text()).toBe(words);
   await part.get('button').trigger('click');
   expect(part.emitted('retry')).toHaveLength(1);
+});
+
+/** A section with a failure that goes away when it is tried again. */
+async function tryAgainIn(parts: (failure: VNode | null) => (VNode | null)[]): Promise<void> {
+  const failed = ref(true);
+  const retry = (): void => void (failed.value = false);
+  const page = defineComponent(() => () => [
+    h('h1', 'Outside'),
+    h(
+      'section',
+      { 'aria-label': 'Section' },
+      parts(
+        failed.value ? h(LoadFailure, { error: new ApiError('offline'), onRetry: retry }) : null,
+      ),
+    ),
+  ]);
+  const { part } = await openPart(page);
+  const again = part.get<HTMLElement>('button');
+  again.element.focus();
+  await again.trigger('click');
+  await flushPromises();
+  expect(part.find('button').exists()).toBe(false);
+}
+
+test('after "Try again" the keyboard goes on from the heading above LoadFailure', async () => {
+  await tryAgainIn((failure) => [h('h2', 'First'), h('h2', 'Above'), failure, h('h2', 'Below')]);
+  expect(document.activeElement?.textContent).toBe('Above');
+});
+
+test('without a heading above, the keyboard goes on from the section', async () => {
+  await tryAgainIn((failure) => [failure, h('h2', 'Below')]);
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Section');
+});
+
+test('LoadFailure leaves the keyboard to a page that takes the heading away too', async () => {
+  // As on the station page
+  await tryAgainIn((failure) => [failure && h('div', [h('h2', 'Failed'), failure])]);
+  expect(document.activeElement).toBe(document.body);
+});
+
+test('LoadFailure does not take the keyboard from elsewhere', async () => {
+  const failed = ref(true);
+  const page = defineComponent(() => () => [
+    h('section', [
+      h('h2', 'Above'),
+      h('input'),
+      failed.value ? h(LoadFailure, { error: new ApiError('offline') }) : null,
+    ]),
+  ]);
+  const { part } = await openPart(page);
+  part.get<HTMLElement>('input').element.focus();
+  failed.value = false;
+  await flushPromises();
+  expect(document.activeElement).toBe(part.get('input').element);
 });
 
 test('ContactEmail opens a new email with the subject', async () => {
