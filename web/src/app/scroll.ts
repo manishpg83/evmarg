@@ -85,15 +85,16 @@ function waitUntil(ready: (settled: boolean) => boolean): Promise<boolean> {
   });
 }
 
-/** True when the page is long enough for "top", or has stopped growing just short of it. */
+/** True when the page is long enough for "top", or has stopped growing short of it. */
 function longEnoughFor(top: number): (settled: boolean) => boolean {
   return (settled) => {
     const height = pageHeight();
     // One pixel, because scrollHeight is rounded and positions are not.
     if (height + 1 >= top + innerHeight) return true;
     // The window can be taller than before, as when a phone hides its address bar. A page that only
-    // fills the window (base.css) has no position to go back to yet, so there is no hurry.
-    return settled && height > Math.max(top, innerHeight);
+    // fills the window (base.css) has no position to go back to yet, so there is no hurry. A list can
+    // also be much shorter than before: then go to its end now, not when the driver is reading.
+    return settled && height > innerHeight;
   };
 }
 

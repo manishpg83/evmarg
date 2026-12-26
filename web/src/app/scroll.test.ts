@@ -1,6 +1,8 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RouteLocationNormalized } from 'vue-router';
+import appSource from './App.vue?raw';
 import { scrollBehavior } from './scroll.ts';
+import { openPage, setUpPageTests } from './testing.ts';
 
 const gestures = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
 const position = { left: 0, top: 2000 };
@@ -159,6 +161,23 @@ test('a page that keeps growing has not settled', async () => {
   expect(done).not.toHaveBeenCalled();
 });
 
+test.each([
+  ['much shorter than the position', 1769],
+  ['only a little higher than the window', innerHeight + 1],
+])('a list that is now %s does not move long after it has loaded', async (_what, height) => {
+  const main = show(blocks);
+  setHeight(innerHeight);
+  const done = goBack();
+  await pass(4000);
+  expect(done).not.toHaveBeenCalled();
+  main.innerHTML = '';
+  setHeight(height);
+  await pass(400);
+  expect(done).not.toHaveBeenCalled();
+  await pass(300);
+  expect(done).toHaveBeenCalledExactlyOnceWith(position);
+});
+
 test.each<[string, () => unknown]>([
   ['the page is long enough', () => setHeight(5000)],
   ['the page has settled', () => setHeight(position.top + innerHeight - 60)],
@@ -189,4 +208,30 @@ test('no timer or listener is left after the longest wait', async () => {
   await pass(100);
   expect(vi.getTimerCount()).toBe(0);
   expect(listening()).toEqual([]);
+});
+
+describe('the message that a page is slow to open', () => {
+  setUpPageTests();
+
+  // happy-dom has no layout, so this checks the reason, not the position: with any height, the message
+  // makes the browser move the page below it, and the router saves the position it moved to.
+  test('takes no height in the page that is being left', async () => {
+    const styles = document.head.appendChild(document.createElement('style'));
+    styles.textContent = /<style scoped>(.*)<\/style>/s.exec(appSource)![1]!;
+    vi.useRealTimers();
+    const { site, router } = await openPage('/no-page');
+    vi.useFakeTimers();
+    router.beforeResolve(() => new Promise(() => undefined));
+    void router.push('/privacy');
+    await pass(600);
+    const message = site.get<HTMLElement>('main > [role=status]');
+    expect(message.text()).toBe('Loading page');
+    expect(getComputedStyle(message.element)).toMatchObject({
+      display: 'block',
+      position: 'sticky',
+      height: '0px',
+    });
+    expect(getComputedStyle(message.get('p').element).position).toBe('absolute');
+    styles.remove();
+  });
 });

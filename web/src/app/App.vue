@@ -83,7 +83,10 @@ function skip(): void {
       </BaseMessage>
       <BaseButton @click="openAgain(failed)">{{ t('app.tryAgain') }}</BaseButton>
     </div>
-    <p v-else-if="slow" class="wrap" role="status">{{ t('app.loadingPage') }}</p>
+    <!-- Must take no height, or the browser moves the old page and the router saves that position. -->
+    <div v-else-if="slow" class="opening" role="status">
+      <p>{{ t('app.loadingPage') }}</p>
+    </div>
     <!-- A new address is a new page, also when both use the same file. -->
     <RouterView v-slot="{ Component, route }">
       <component :is="Component" :key="route.path" />
@@ -97,6 +100,29 @@ function skip(): void {
 main {
   /* Keeps the footer at the bottom of the screen, also while a page loads. See base.css. */
   flex: 1 0 auto;
+}
+
+/* Stays at the top of the window, over the page, wherever the driver has scrolled to. */
+.opening {
+  position: sticky;
+  z-index: 8;
+  top: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.opening p {
+  position: absolute;
+  top: var(--s-2);
+  right: var(--s-4);
+  left: var(--s-4);
+  width: fit-content;
+  margin: 0 auto;
+  padding: var(--s-2) var(--s-4);
+  border: 1px solid var(--c-control);
+  border-radius: var(--r-m);
+  background: var(--c-surface);
+  box-shadow: var(--sh-1);
 }
 
 .skip {
