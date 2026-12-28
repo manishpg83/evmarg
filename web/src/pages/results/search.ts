@@ -36,9 +36,10 @@ const waitAfterChange = 300;
 
 /**
  * The last answer, in memory only. Back from a station then shows the list at once, also without a
- * connection (FC-5), while it is loaded again.
+ * connection (FC-5), while it is loaded again. That includes the list that stayed on the screen when
+ * a change of the radius or a filter failed.
  */
-let last: { key: string; result: SearchResult } | undefined;
+let last: { from: string; key: string; result: SearchResult } | undefined;
 /** For tests. */
 export function forgetLastResult(): void {
   last = undefined;
@@ -52,7 +53,10 @@ export function useSearch(origin: SearchRequest['origin'], visit: Visit) {
     filters: filters.value,
   }));
   const key = computed(() => JSON.stringify(request.value));
-  const remembered = last?.key === key.value ? last.result : undefined;
+  const from = JSON.stringify(origin);
+  // A new search from the same point does not start with the results of other filters.
+  const same = last?.key === key.value || (last?.from === from && visit.counted);
+  const remembered = same ? last?.result : undefined;
 
   const { data, error, loading, reload } = useLoad(async (signal) => {
     const asked = key.value;
@@ -60,7 +64,7 @@ export function useSearch(origin: SearchRequest['origin'], visit: Visit) {
     visit.counted = true;
     try {
       const result = await api.search({ intent, ...request.value }, signal);
-      last = { key: asked, result };
+      last = { from, key: asked, result };
       return result;
     } catch (problem) {
       // It was not counted, so the next one is still the new one. One that a change of a filter

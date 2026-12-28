@@ -13,6 +13,8 @@ export interface Visit {
   view: 'list' | 'map';
   /** How many stations the list shows */
   shown: number;
+  /** Why there was no map, until it works again */
+  noMap?: 'failed' | 'off' | 'no-settings';
 }
 
 /**

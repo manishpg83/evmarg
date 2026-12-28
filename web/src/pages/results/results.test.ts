@@ -5,7 +5,7 @@ import type { SearchRequest } from '../../app/api/client.ts';
 import type { Scenario } from '../../app/mocks/scenarios.ts';
 import { searchOrigin, type SearchOrigin } from '../../app/search-origin.ts';
 import { mockApi, openPage, setUpPageTests } from '../../app/testing.ts';
-import StationMap from '../../map/StationMap.vue';
+import StationMap, { type MapState } from '../../map/StationMap.vue';
 import { filters, firstFilters, forgetLastResult } from './search.ts';
 
 // There is no WebGL in a test. StationMap.test.ts covers the map itself.
@@ -213,7 +213,9 @@ test('AC-18: one press clears every filter and keeps the radius', async () => {
   expect(searches().at(-1)).toMatchObject({ radiusKm: 25, filters: firstFilters() });
 });
 
-test('AC-18: Back from a station restores filters, radius, view and length', async () => {
+// It draws 40 stations twice, which took 6.5 seconds on a busy computer.
+const slow = { timeout: 20_000 };
+test('AC-18: Back from a station restores filters, radius, view and length', slow, async () => {
   const { site, router } = await open(device(), 'long-list');
   await change(site, async () => {
     await site.get('[data-radius]').setValue('25');
@@ -222,9 +224,9 @@ test('AC-18: Back from a station restores filters, radius, view and length', asy
   await button(site, 'Show more').trigger('click');
   await button(site, 'Map').trigger('click');
   await router.push('/stations/T1');
-  await vi.waitFor(() => expect(main(site)).toContain('Finding the charger'));
+  await vi.waitFor(() => expect(site.find('[data-radius]').exists()).toBe(false), slow);
   router.back();
-  await vi.waitFor(() => expect(site.find('[data-radius]').exists()).toBe(true));
+  await vi.waitFor(() => expect(site.find('[data-radius]').exists()).toBe(true), slow);
   // At once, from memory, so that the position can be restored.
   expect(ids(site)).toHaveLength(40);
   await settled(site);
@@ -387,11 +389,11 @@ test.each<[Scenario, string]>([
   expect(main(site)).toContain(text);
   expect(ids(site)).toEqual(['T1', 'T2', 'T8']);
   vi.restoreAllMocks();
-  dispatchEvent(new Event('online'));
   mockApi.play();
-  const again = button(site, 'Try again');
-  if (again) await again.trigger('click');
+  // Without the event "online", which would search again by itself.
+  await button(site, 'Try again').trigger('click');
   await vi.waitFor(() => expect(ids(site)).toContain('T5'));
+  if (mock === 'offline') dispatchEvent(new Event('online'));
   await vi.waitFor(() => expect(main(site)).not.toContain(text));
 });
 
@@ -405,6 +407,132 @@ test('A first search that fails is still the new one when it is tried again', as
   await vi.waitFor(() => expect(ids(site)).toHaveLength(3));
   expect(searches().map(({ intent }) => intent)).toEqual(['new', 'new']);
   expect(document.activeElement).toBe(site.get('h1').element);
+});
+
+test('FC-5: Back from a station keeps the list that a failed change left', async () => {
+  const { site, router } = await open(device());
+  mockApi.play('server-error');
+  await radius(site, 25);
+  await router.push('/stations/T1');
+  router.back();
+  await vi.waitFor(() => expect(site.find('[data-radius]').exists()).toBe(true));
+  expect(ids(site)).toEqual(['T1', 'T2', 'T8']);
+  await vi.waitFor(() => expect(main(site)).toContain('Your last results are still shown'));
+  expect(ids(site)).toEqual(['T1', 'T2', 'T8']);
+  expect(site.get<HTMLSelectElement>('[data-radius]').element.value).toBe('25');
+  mockApi.play();
+  await button(site, 'Try again').trigger('click');
+  await vi.waitFor(() => expect(ids(site)).toEqual(['T1', 'T2', 'T8', 'T5']));
+});
+
+test('A new search from the same point does not start with the results of other filters', async () => {
+  const first = await open(device());
+  first.site.unmount();
+  filters.value = { ...firstFilters(), connectorTypes: ['TYPE_2'] };
+  const { site } = await openPage('/search', { mock: ['never-answers'] });
+  expect(site.find('[data-radius]').exists()).toBe(true);
+  expect(ids(site)).toEqual([]);
+});
+
+test('Leaving the page right after a change sends no search', async () => {
+  const { site, router } = await open(device());
+  await site.get('[data-radius]').setValue('25');
+  await router.push('/stations/T1');
+  await new Promise((done) => setTimeout(done, 500));
+  expect(searches()).toHaveLength(1);
+});
+
+const noMap = 'The map is unavailable';
+/** Until the function that it returns is called. */
+function siteFails(): () => void {
+  let down = true;
+  mockApi.use(
+    http.get('*/api/v1/site', () => {
+      if (!down) return undefined;
+      const error = { code: 'internal_error', message: 'x', fields: [], requestId: '1' };
+      return HttpResponse.json({ error }, { status: 500 });
+    }),
+  );
+  return () => (down = false);
+}
+const mapSettings = (site: VueWrapper) => site.getComponent(StationMap).props('settings');
+
+test('FC-6: "Try again" after a failed search brings the map back too', async () => {
+  const siteWorks = siteFails();
+  searchOrigin.value = device();
+  const { site } = await openPage('/search', { mock: ['server-error'] });
+  await vi.waitFor(() => expect(button(site, 'Try again')).toBeDefined());
+  await vi.waitFor(() => expect(mapSettings(site)).toBeNull());
+  mockApi.play();
+  siteWorks();
+  await button(site, 'Try again').trigger('click');
+  await vi.waitFor(() => expect(ids(site)).toHaveLength(3));
+  await vi.waitFor(() => expect(mapSettings(site)).toBeTruthy());
+  expect(main(site)).not.toContain(noMap);
+});
+
+test('FC-6: "Try again" with old results brings the map back too', async () => {
+  const siteWorks = siteFails();
+  const { site } = await open(device());
+  mockApi.play('server-error');
+  await radius(site, 25);
+  expect(site.findAll('.messages button')).toHaveLength(1);
+  mockApi.play();
+  siteWorks();
+  await button(site, 'Try again').trigger('click');
+  await vi.waitFor(() => expect(ids(site)).toContain('T5'));
+  await vi.waitFor(() => expect(mapSettings(site)).toBeTruthy());
+});
+
+test('FC-6: when only the map settings failed, they can be tried again', async () => {
+  const siteWorks = siteFails();
+  const { site } = await open(device());
+  await vi.waitFor(() => expect(main(site)).toContain(noMap));
+  expect(ids(site)).toHaveLength(3);
+  mockApi.play();
+  siteWorks();
+  const again = button(site, 'Try again');
+  (again.element as HTMLElement).focus();
+  await again.trigger('click');
+  await vi.waitFor(() => expect(mapSettings(site)).toBeTruthy());
+  await vi.waitFor(() => expect(main(site)).not.toContain(noMap));
+  expect(document.activeElement).toBe(site.get('h1').element);
+  expect(searches()).toHaveLength(1);
+});
+
+test('After Back the message about the map is there with the list, until the map works', async () => {
+  const { site, router } = await open(device());
+  const tell = async (state: MapState): Promise<void> => {
+    site.getComponent(StationMap).vm.$emit('state', state);
+    await flushPromises();
+  };
+  await tell('failed');
+  expect(main(site)).toContain(noMap);
+  await router.push('/stations/T1');
+  router.back();
+  await vi.waitFor(() => expect(site.find('[data-radius]').exists()).toBe(true));
+  // At once. Later it would push the list down after the position has been restored.
+  expect(ids(site)).toHaveLength(3);
+  expect(main(site)).toContain(noMap);
+  await tell('loading');
+  expect(main(site)).toContain(noMap);
+  await tell('ready');
+  expect(main(site)).not.toContain(noMap);
+});
+
+test('After Back "Try again" for the map settings is there with the list', async () => {
+  const siteWorks = siteFails();
+  const { site, router } = await open(device());
+  await vi.waitFor(() => expect(button(site, 'Try again')).toBeDefined());
+  await router.push('/stations/T1');
+  // Nothing has failed again yet when the position is restored.
+  mockApi.play('never-answers');
+  siteWorks();
+  router.back();
+  await vi.waitFor(() => expect(site.find('[data-radius]').exists()).toBe(true));
+  expect(ids(site)).toHaveLength(3);
+  expect(main(site)).toContain(noMap);
+  expect(button(site, 'Try again')).toBeDefined();
 });
 
 test('FC-6: without a map the list says so and works', async () => {

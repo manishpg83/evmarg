@@ -42,13 +42,19 @@ function originOf(): SearchRequest['origin'] {
 
 const visit = useVisit();
 const { result, error, updating, reload } = useSearch(originOf(), visit);
-const { data: site, error: siteError, reload: reloadSite } = useSite();
+const { data: site, error: siteError, loading: siteLoading, reload: reloadSite } = useSite();
 const { data: options, error: optionsError, reload: reloadOptions } = useLoad(api.getFilters);
 const offline = useOffline(() => {
   if (error.value && error.value.kind !== 'not-found') void reload();
   if (siteError.value) void reloadSite();
   if (optionsError.value) void reloadOptions();
 });
+
+/** For "Try again". The map needs its settings from the site, so ask for those again too (FC-6). */
+function retry(): void {
+  void reload();
+  if (siteError.value) void reloadSite();
+}
 
 /** What the page is instead of a list with a map, if anything. */
 const instead = computed(() => {
@@ -125,7 +131,23 @@ const placeNotFound = computed(() => {
 });
 
 const mapState = ref<MapState>('waiting');
-const noMap = computed(() => mapState.value === 'failed' || mapState.value === 'off');
+watch([mapState, siteError], ([now, failed]) => {
+  if (failed) visit.noMap = 'no-settings';
+  else if (now === 'failed' || now === 'off') visit.noMap = now;
+  else if (now === 'ready') visit.noMap = undefined;
+});
+/**
+ * After Back the message and its button are there from the start, until the map works. If they came
+ * only when the map fails again, they would push the list down after the position has been restored.
+ */
+const noMap = computed(() => {
+  if (mapState.value === 'failed' || mapState.value === 'off') return true;
+  if (mapState.value === 'ready') return false;
+  return visit.noMap === 'failed' || (visit.noMap !== undefined && !site.value?.map);
+});
+const noSettings = computed(
+  () => siteError.value !== undefined || (visit.noMap === 'no-settings' && !site.value),
+);
 const point = computed<SearchPoint | null>(() =>
   from?.kind === 'device' ? { lat: from.lat, lon: from.lon } : (result.value?.centre ?? null),
 );
@@ -137,7 +159,7 @@ watch([() => visit.radius, filters], () => (visit.shown = pageSize), { deep: tru
 // A button such as "Try again" is gone when it has worked. Tab then goes on from the heading.
 const focused = shallowRef<EventTarget | null>(null);
 watch(
-  [result, error, updating],
+  [result, error, updating, noSettings],
   () => {
     const last = focused.value;
     const lost = last instanceof HTMLElement && !last.isConnected;
@@ -183,7 +205,7 @@ watch(
           v-else-if="instead === 'failure' && error"
           :error="error"
           :failed-text="t('results.failed')"
-          @retry="reload"
+          @retry="retry"
         >
           <BaseButton :to="{ name: 'states' }">{{ t('app.browseByState') }}</BaseButton>
         </LoadFailure>
@@ -192,14 +214,20 @@ watch(
           <div role="status" class="messages">
             <BaseMessage v-if="result && oldResults" kind="warning">
               <p>{{ oldResults }}</p>
-              <BaseButton @click="reload">{{ t('app.tryAgain') }}</BaseButton>
+              <BaseButton @click="retry">{{ t('app.tryAgain') }}</BaseButton>
             </BaseMessage>
             <template v-if="!instead">
               <BaseMessage v-if="coverageMessage" kind="warning">
                 <p>{{ coverageMessage }}</p>
               </BaseMessage>
               <BaseMessage v-if="noMap">
-                <p>{{ t('map.unavailable.notice') }}</p>
+                <p>
+                  {{ siteError && siteLoading ? t('map.loading') : t('map.unavailable.notice') }}
+                </p>
+                <!-- With old results, "Try again" above does this too. -->
+                <BaseButton v-if="noSettings && !oldResults" @click="reloadSite">{{
+                  t('app.tryAgain')
+                }}</BaseButton>
               </BaseMessage>
             </template>
           </div>

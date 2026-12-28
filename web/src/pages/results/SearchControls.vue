@@ -134,7 +134,8 @@ const connectorNow = computed(() =>
   font-weight: 400;
 }
 
-.pick:lang(hi) {
+.pick:lang(hi),
+select:lang(hi) {
   line-height: 1.5;
 }
 
