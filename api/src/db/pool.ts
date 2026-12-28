@@ -8,17 +8,23 @@ const { DATE, NUMERIC } = pg.types.builtins;
 
 /**
  * The database connections of one process. The queries in this folder need a pool made here.
- * PostgreSQL stops a query that takes longer than the limit, with error code 57014.
+ * PostgreSQL stops a query that takes longer than queryLimitMs, with error code 57014.
+ *
+ * It cannot do so when it has stopped responding itself. With answerLimitMs the program then gives up
+ * on its own, and the pool closes that connection. It must be above queryLimitMs, so that PostgreSQL
+ * goes first. Without it the program waits as long as it takes, which a change to the data needs: its
+ * query may still succeed.
  */
 export function createPool(
   connectionString: string,
-  { queryLimitMs = 30_000 }: { queryLimitMs?: number } = {},
+  { queryLimitMs = 30_000, answerLimitMs }: { queryLimitMs?: number; answerLimitMs?: number } = {},
 ): pg.Pool {
   const pool = new pg.Pool({
     connectionString,
     max: 10,
     connectionTimeoutMillis: 5_000,
     statement_timeout: queryLimitMs,
+    query_timeout: answerLimitMs,
     types: {
       getTypeParser: (type, format) => {
         // pg would make a date a moment in the computer's own time zone, which can be another day.

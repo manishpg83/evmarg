@@ -8,12 +8,14 @@ async function main(): Promise<void> {
   loadEnv();
   const port = apiPort();
   // Below the 30 s that nginx waits, so that a slow query gives the 503 of the contract. Only here:
-  // imports, migrations and maintainer commands may need longer.
-  const pool = createPool(databaseUrl(), { queryLimitMs: 5_000 });
+  // imports, migrations and maintainer commands may need longer. The second limit is for a database
+  // that does not respond. The time between them is for a busy server, where PostgreSQL's own answer
+  // can come late.
+  const pool = createPool(databaseUrl(), { queryLimitMs: 5_000, answerLimitMs: 6_000 });
   const app = buildApp({ pool });
 
   const stop = async (): Promise<void> => {
-    // A total that is being saved can hold the pool for 5 s more. app.close() has reported it by then.
+    // A total that is being saved can hold the pool for 6 s more. app.close() has reported it by then.
     setTimeout(() => process.exit(), stopTimes.process).unref();
     await app.close();
     await pool.end();
