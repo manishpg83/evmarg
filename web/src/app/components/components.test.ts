@@ -2,6 +2,7 @@ import { flushPromises } from '@vue/test-utils';
 import { expect, test, vi } from 'vitest';
 import { defineComponent, h, ref, type VNode } from 'vue';
 import { api, ApiError, type StationSummary } from '../api/client.ts';
+import type { Scenario } from '../mocks/scenarios.ts';
 import { mockApi, openPart, setUpPageTests } from '../testing.ts';
 import BaseButton from './BaseButton.vue';
 import BaseMessage from './BaseMessage.vue';
@@ -143,6 +144,46 @@ test('ContactEmail does not show the placeholder when loading fails', async () =
   mockApi.play();
   await part.get('button').trigger('click');
   await vi.waitFor(() => expect(part.text()).toBe('contact@evmarg.example'));
+});
+
+test.each([
+  ['the address', [], 'contact@evmarg.example'],
+  ['the placeholder', ['no-email'], '[CONTACT EMAIL NOT YET SUPPLIED]'],
+] as [string, Scenario[], string][])(
+  'after "Try again" for the email address the keyboard goes on from %s',
+  async (_what, mock, words) => {
+    // Inside a page, because the component itself changes from one element to another.
+    const page = defineComponent(() => () => h('p', [h(ContactEmail)]));
+    const { part } = await openPart(page, { mock: ['server-error'] });
+    await vi.waitFor(() => expect(part.find('button').exists()).toBe(true));
+    const again = part.get<HTMLElement>('button');
+    again.element.focus();
+    const asked = mockApi.requests.length;
+    await again.trigger('click');
+    await vi.waitFor(() => expect(mockApi.requests.length).toBeGreaterThan(asked));
+    await flushPromises();
+    // It failed again, so the button is still there.
+    expect(document.activeElement).toBe(again.element);
+    mockApi.play(...mock);
+    await again.trigger('click');
+    await vi.waitFor(() => expect(part.text()).toBe(words));
+    // Not by its text: without a focus this is the body, which has the same text.
+    expect(document.activeElement).toBe(part.get('p > *').element);
+    // Browsers focus nothing else, but happy-dom does.
+    expect(document.activeElement!.matches('a[href], [tabindex]')).toBe(true);
+  },
+);
+
+test('"Try again" for the email address leaves the keyboard where the driver has moved it', async () => {
+  const page = defineComponent(() => () => h('p', [h('input'), h(ContactEmail)]));
+  const { part } = await openPart(page, { mock: ['server-error'] });
+  await vi.waitFor(() => expect(part.find('button').exists()).toBe(true));
+  mockApi.play();
+  part.get<HTMLElement>('button').element.focus();
+  await part.get('button').trigger('click');
+  part.get<HTMLElement>('input').element.focus();
+  await vi.waitFor(() => expect(part.text()).toBe('contact@evmarg.example'));
+  expect(document.activeElement).toBe(part.get('input').element);
 });
 
 test('DirectionsButton opens the map with the coordinates and counts the press', async () => {

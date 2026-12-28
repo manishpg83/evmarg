@@ -68,9 +68,17 @@ test('the message comes after half a second, and goes when the page opens', asyn
   vi.useFakeTimers();
   const opened = router.push('/another-page');
   const message = () => site.find('main > [role=status]');
+  // Since T35 the status is there at once, without text: some screen readers only read out a change.
+  await pass(0);
+  const status = message().element;
+  expect(status.textContent.trim()).toBe('');
+  expect(status.childElementCount).toBe(0);
   await pass(450);
-  expect(message().exists()).toBe(false);
+  expect(message().element).toBe(status);
+  expect(status.childElementCount).toBe(0);
+  expect(site.text()).not.toContain('Loading page');
   await pass(100);
+  expect(message().element).toBe(status);
   expect(message().text()).toBe('Loading page');
   open();
   await opened;
@@ -84,7 +92,9 @@ test('a page that opens within half a second shows no message, also not later', 
   router.beforeResolve(() => new Promise<void>((resolve) => setTimeout(resolve, 400)));
   vi.useFakeTimers();
   const opened = router.push('/another-page');
-  await pass(450);
+  await pass(390);
+  expect(site.text()).not.toContain('Loading page');
+  await pass(60);
   await opened;
   await pass(5000);
   expect(site.find('main > [role=status]').exists()).toBe(false);
@@ -117,7 +127,7 @@ test('a page that cannot be opened after all replaces the message', async () => 
   vi.useFakeTimers();
   const opened = router.push('/another-page').catch(() => undefined);
   await pass(600);
-  expect(site.find('.opening').exists()).toBe(true);
+  expect(site.get('.opening').text()).toBe('Loading page');
   fail();
   await opened;
   await pass(0);

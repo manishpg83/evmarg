@@ -26,6 +26,8 @@ const {
 } = useLocation((lat, lon) => open({ kind: 'device', lat, lon }));
 /** "Use my location" was pressed without a connection. */
 const offline = ref(false);
+/** Goes up with each press of "Search" and "Use my location", so that Search sees a later one. */
+let pressed = 0;
 /** "Search" was pressed with fewer than 3 letters. */
 const tooShort = ref(false);
 
@@ -45,6 +47,7 @@ function open(origin: SearchOrigin): void {
 const choose = ({ id, name }: Place): void => open({ kind: 'place', placeId: id, name });
 
 function locate(): void {
+  pressed++;
   if (location.value === 'finding') return;
   offline.value = !navigator.onLine;
   if (!offline.value) find();
@@ -75,8 +78,11 @@ function type(event: Event): void {
 async function submit(): Promise<void> {
   tooShort.value = !longEnough.value;
   if (tooShort.value) return;
+  const mine = ++pressed;
   // Also after a failure: the service or the connection may be back (FC-5, FC-7).
   if ((!current.value || error.value) && !(await search())) return;
+  // The driver chose "Use my location" while this was running. The suggestions are shown all the same.
+  if (mine !== pressed) return;
   const found = places.value ?? [];
   // The results name the place the driver chose, so an incomplete name goes to the suggestions.
   const typed = text.value.trim().toLocaleLowerCase();
@@ -86,13 +92,14 @@ async function submit(): Promise<void> {
   suggestions.value?.querySelector('a')?.focus({ preventScroll: true });
 }
 
-// FC-1: the cursor goes to the place field, unless the driver is already somewhere else.
+// FC-1: the cursor goes to the place field, unless the driver is already somewhere else. A press on
+// plain text is not: it focuses the part around it that has tabindex -1, such as the covered areas.
 const useButton = '[data-use-location]';
 watch(location, async (now) => {
   if (now !== 'refused' && now !== 'not-found') return;
   await nextTick();
   const active = document.activeElement;
-  if (!active || active === document.body || active.matches(`main, ${useButton}`)) {
+  if (!active || active === document.body || active.matches(`[tabindex="-1"], ${useButton}`)) {
     field.value?.focus({ preventScroll: true });
   }
 });

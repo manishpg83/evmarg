@@ -119,6 +119,31 @@ test('AC-8, FC-1: after a refusal the cursor is in the place field, and a place 
   expect(searchOrigin.value).toEqual({ kind: 'place', placeId: 'test-town', name: 'Test Town' });
 });
 
+test.each(['main section:last-child', 'main h1', 'main'])(
+  'FC-1: after a refusal the cursor is in the place field, also when %s had the focus',
+  async (part) => {
+    const { site } = await openHome();
+    await useButton(site).trigger('click');
+    // As a press on plain text does: the focus goes to the nearest part around it that can have it.
+    const pressed = site.get<HTMLElement>(part).element;
+    pressed.closest<HTMLElement>('[tabindex]')!.focus();
+    expect(document.activeElement).not.toBe(document.body);
+    answer.failed(1);
+    await flushPromises();
+    expect(document.activeElement?.id).toBe('place');
+  },
+);
+
+test('FC-1: after a refusal the cursor stays on a link that the driver has gone to', async () => {
+  const { site } = await openHome();
+  await useButton(site).trigger('click');
+  const link = site.get<HTMLElement>('main section:last-child a').element;
+  link.focus();
+  answer.failed(1);
+  await flushPromises();
+  expect(document.activeElement).toBe(link);
+});
+
 test('FC-1: after 10 seconds without an answer it stops waiting, but takes a late one', async () => {
   const { site, router } = await openHome();
   await useButton(site).trigger('click');
@@ -149,6 +174,32 @@ test('typing a place stops the search for the location', async () => {
   expect(router.currentRoute.value.name).toBe('home');
   expect(site.find('.message').exists()).toBe(false);
   expect(searchOrigin.value).toBeNull();
+});
+
+test('"Use my location" overrules a Search that is still running', async () => {
+  const { site, router } = await openHome();
+  let release = (): void => undefined;
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  const place = { id: 'test-city', name: 'Test City', context: 'D1', covered: true };
+  mockApi.use(
+    http.post('*/api/v1/places/search', async () => {
+      await wait;
+      return HttpResponse.json({ places: [place] });
+    }),
+  );
+  await site.get('#place').setValue('test city');
+  await site.get('form').trigger('submit');
+  (useButton(site).element as HTMLElement).focus();
+  await useButton(site).trigger('click');
+  release();
+  await vi.waitFor(() => expect(suggestions(site)).toEqual(['Test City']));
+  await flushPromises();
+  expect(searchOrigin.value).toBeNull();
+  expect(useButton(site).text()).toBe('Finding your location');
+  expect(document.activeElement).toBe(useButton(site).element);
+  answer.found();
+  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+  expect(searchOrigin.value).toMatchObject({ kind: 'device' });
 });
 
 test('a position that arrives after leaving the page changes nothing', async () => {

@@ -1,8 +1,11 @@
+import { flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RouteLocationNormalized } from 'vue-router';
 import appSource from './App.vue?raw';
 import { scrollBehavior } from './scroll.ts';
 import { openPage, setUpPageTests } from './testing.ts';
+
+setUpPageTests();
 
 const gestures = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
 const position = { left: 0, top: 2000 };
@@ -211,8 +214,6 @@ test('no timer or listener is left after the longest wait', async () => {
 });
 
 describe('the message that a page is slow to open', () => {
-  setUpPageTests();
-
   // happy-dom has no layout, so this checks the reason, not the position: with any height, the message
   // makes the browser move the page below it, and the router saves the position it moved to.
   test('takes no height in the page that is being left', async () => {
@@ -223,8 +224,12 @@ describe('the message that a page is slow to open', () => {
     vi.useFakeTimers();
     router.beforeResolve(() => new Promise(() => undefined));
     void router.push('/privacy');
-    await pass(600);
+    await pass(400);
+    // Without its text at first, because some screen readers only read out what changes in a status.
     const message = site.get<HTMLElement>('main > [role=status]');
+    expect(message.element.childElementCount).toBe(0);
+    await pass(200);
+    expect(site.get('main > [role=status]').element).toBe(message.element);
     expect(message.text()).toBe('Loading page');
     expect(getComputedStyle(message.element)).toMatchObject({
       display: 'block',
@@ -233,5 +238,82 @@ describe('the message that a page is slow to open', () => {
     });
     expect(getComputedStyle(message.get('p').element).position).toBe('absolute');
     styles.remove();
+  });
+});
+
+describe('the message that a page could not be opened', () => {
+  const height = 166;
+
+  /** A page with the message, scrolled to 420. happy-dom has no layout, so this gives it one. */
+  async function openWithMessage() {
+    vi.useRealTimers();
+    vi.spyOn(console, 'error').mockReturnValue(undefined);
+    const { site, router } = await openPage('/before');
+    // A second page, so that Back has somewhere to go.
+    await router.push('/no-page');
+    router.addRoute({ path: '/broken', component: () => Promise.reject(new Error('no file')) });
+    await router.push('/broken').catch(() => undefined);
+    await flushPromises();
+    const message = site.get<HTMLElement>('main > .wrap').element;
+    expect(message.textContent).toContain('Try again');
+    let top = 420;
+    const shown = (): boolean => message.isConnected && !message.hidden;
+    const page = site.get('main').element.lastElementChild!;
+    vi.spyOn(page, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, (shown() ? height : 0) - top),
+    );
+    vi.spyOn(globalThis, 'scrollBy').mockImplementation(((_x: number, y: number) => {
+      top += y;
+    }) as typeof scrollBy);
+    /** What the router would save now. */
+    const look = vi.fn(() => ({ top, shown: shown() }));
+    return { site, router, look };
+  }
+  const without = { top: 420 - height, shown: false };
+
+  test('is gone, with its height, when a link saves the position', async () => {
+    const { router, look } = await openWithMessage();
+    const { push } = router.options.history;
+    vi.spyOn(router.options.history, 'push').mockImplementation((...to) => {
+      look();
+      push(...to);
+    });
+    await router.push('/privacy');
+    expect(look).toHaveReturnedWith(without);
+  });
+
+  test('is gone, with its height, when Back saves the position', async () => {
+    const { router, look } = await openWithMessage();
+    router.options.history.listen(look);
+    router.options.history.go(-1);
+    expect(look).toHaveReturnedWith(without);
+  });
+
+  test('is gone, with its height, when the site is left', async () => {
+    // The router listens before App.vue is on the page. Without "capture", as browsers ignore it here.
+    const early = vi.fn();
+    addEventListener('pagehide', early);
+    const { look } = await openWithMessage();
+    early.mockImplementation(look);
+    dispatchEvent(new Event('pagehide'));
+    removeEventListener('pagehide', early);
+    expect(look).toHaveReturnedWith(without);
+  });
+
+  test('stays where it is while the next page loads, and when that fails too', async () => {
+    const { site, router, look } = await openWithMessage();
+    let fail = (): void => undefined;
+    const file = new Promise<never>((_resolve, reject) => {
+      fail = () => reject(new Error('no file'));
+    });
+    router.addRoute({ path: '/broken-too', component: () => file });
+    const opened = router.push('/broken-too').catch(() => undefined);
+    await flushPromises();
+    expect(look()).toEqual({ top: 420, shown: true });
+    fail();
+    await opened;
+    await flushPromises();
+    expect(look()).toEqual({ top: 420, shown: true });
+    expect(site.find('main [role=alert]').exists()).toBe(true);
   });
 });
