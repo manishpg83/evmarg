@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   cpSync,
@@ -10,8 +10,10 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 // Each test runs the real script in a small repository of its own, with the router and the pages of
@@ -50,6 +52,17 @@ const build = (): { status: number | null; output: string } => {
 const buildWebsite = (pages: string[]): void => {
   const entries = pages.map((path) => `"../${path}":()=>J(()=>import(\`./Page.js\`),[])`);
   write('web/dist/assets/index.js', `so=Object.assign({${entries.join()}})`);
+};
+/** Builds the website of this repository with the real Vite, into the copy. */
+const buildRealWebsite = async (...options: string[]): Promise<void> => {
+  const vite = createRequire(resolve(root, 'web/package.json')).resolve('vite/package.json');
+  const program = resolve(dirname(vite), 'bin/vite.js');
+  const folders = [resolve(root, 'web'), '--outDir', at('web/dist'), '--emptyOutDir'];
+  await promisify(execFile)('node', [program, 'build', ...folders, ...options], {
+    cwd: root,
+    // Vitest sets it to "test", and "npm run build" does not.
+    env: { ...process.env, NODE_ENV: 'production' },
+  });
 };
 const pagesInList = (): string[] =>
   Object.values(JSON.parse(readFileSync(at('web/src/app/page-files.json'), 'utf8')) as object);
@@ -160,6 +173,32 @@ test('a website that was built without a page is refused, and the last release i
   expect(output).not.toContain('Home.vue');
   expect(status).toBe(1);
   expect(readdirSync(at('release'))).toEqual(['last.tar.gz']);
+});
+
+// These two build the whole website, which took half a minute on a busy computer.
+test(
+  'a website that the real Vite built in mocks mode is refused',
+  { timeout: 300_000 },
+  async () => {
+    await buildRealWebsite('--mode', 'mocks');
+    expectRefused('web/dist was built in mocks mode', 'Run: npm run build');
+  },
+);
+
+test('a website that the real Vite built is packed', { timeout: 300_000 }, async () => {
+  await buildRealWebsite();
+  const { status, output } = build();
+  expect(output).toContain('Wrote release/evmarg-');
+  expect(status).toBe(0);
+});
+
+test('when no page is recognised in the website, the message says what to do', () => {
+  // The names are there, but not in the form that the script knows.
+  const entries = pagesInList().map((path) => `["../${path}",()=>import(\`./Page.js\`)]`);
+  write('web/dist/assets/index.js', `so=new Map([${entries.join()}])`);
+  expectRefused('none of the pages was recognised in web/dist', 'correct pagesNotBuilt()');
+  rmSync(at('web/dist/assets'), { recursive: true });
+  expectRefused('none of the pages was recognised in web/dist', 'First run: npm run build');
 });
 
 test('a page that Vite is not told about is refused, because the router would not find it', () => {

@@ -67,12 +67,22 @@ function pageProblems(): string[] {
   });
 }
 
-/** The pages that the website in web/dist was built without: an old build, or Vite left them out. */
-function pagesNotBuilt(): string[] {
+/** The contents of all scripts of the website in web/dist. */
+function builtScripts(): string[] {
   const dist = resolve(root, 'web/dist');
-  const scripts = readdirSync(dist, { recursive: true, encoding: 'utf8' })
+  return readdirSync(dist, { recursive: true, encoding: 'utf8' })
     .filter((name) => name.endsWith('.js'))
     .map((name) => readFileSync(resolve(dist, name), 'utf8'));
+}
+
+/**
+ * Whether the website answers from the mock API. That API is made with the package msw, which marks
+ * its messages with this text. Only "vite build --mode mocks" puts it in a website (web/src/main.ts).
+ */
+const hasMocks = (scripts: string[]): boolean => scripts.some((code) => code.includes('[MSW]'));
+
+/** The pages that the website in web/dist was built without: an old build, or Vite left them out. */
+function pagesNotBuilt(scripts: string[]): string[] {
   // Vite writes the list of import.meta.glob as { "../pages/home/Home.vue": () => import(...) }.
   const built = new Set(
     scripts.flatMap((code) =>
@@ -97,7 +107,21 @@ const needed = ['api/dist', 'api/migrations', 'web/dist'];
 for (const path of needed) {
   if (!existsSync(resolve(root, path))) fail(`${path} is missing. Run: npm run build`);
 }
-const notBuilt = pagesNotBuilt();
+const scripts = builtScripts();
+if (hasMocks(scripts)) {
+  fail(
+    'web/dist was built in mocks mode: it shows made-up data, not the live API. Run: npm run build',
+  );
+}
+const notBuilt = pagesNotBuilt(scripts);
+if (notBuilt.length === pages.length) {
+  fail(
+    'none of the pages was recognised in web/dist, so it is empty, very old, or written in another way.\n' +
+      '  First run: npm run build\n' +
+      '  If this message stays, Vite now writes its list of pages differently, for example after an\n' +
+      '  update. Then correct pagesNotBuilt() in scripts/build-release.ts.',
+  );
+}
 if (notBuilt.length > 0) {
   fail(`web/dist was built without these pages. Run: npm run build\n  ${notBuilt.join('\n  ')}`);
 }

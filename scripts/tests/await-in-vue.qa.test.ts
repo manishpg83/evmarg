@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { ESLint } from 'eslint';
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 
 // QA, T14: the two promise rules in .vue files, on the kind of code that pages contain.
 const cwd = resolve(import.meta.dirname, '../..');
@@ -43,6 +43,13 @@ async function reports(lines: string[]): Promise<string[]> {
     .filter(({ ruleId, severity }) => ruleId && rules.includes(ruleId) && severity === 2)
     .map(({ ruleId, line }) => `${ruleId?.split('/')[1]}: ${code.split('\n')[line - 1]}`);
 }
+
+// The first check loads the plugins and the types of the whole website. That is nearly all the time of
+// this file: 12 s of processor time, and far more on a busy computer. It has its own limit here, so
+// that the tests below are not stopped for it.
+beforeAll(async () => {
+  await reports([]);
+}, 180_000);
 
 test('reports lost promises and async functions where nobody waits', async () => {
   const floating = [
