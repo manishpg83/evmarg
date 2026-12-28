@@ -1,0 +1,44 @@
+[Unit]
+Description=EVMarg API
+After=network.target postgresql.service
+Wants=postgresql.service
+StartLimitIntervalSec=0
+
+[Service]
+User=evmarg_api
+WorkingDirectory=/srv/evmarg/current
+Environment=NODE_ENV=production
+Environment=API_PORT=3000
+Environment=DATABASE_URL=postgresql://evmarg_api@/evmarg?host=/var/run/postgresql
+ExecStart=/usr/bin/env node /srv/evmarg/current/api/dist/server.js
+Restart=always
+RestartSec=2
+TimeoutStopSec=20
+MemoryMax=500M
+# A memory dump would hold coordinates.
+LimitCORE=0
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

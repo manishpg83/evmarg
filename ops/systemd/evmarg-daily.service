@@ -1,0 +1,7 @@
+[Unit]
+Description=EVMarg daily job: refused requests, old staff links and late rechecks
+After=postgresql.service evmarg-firewall.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /srv/evmarg/current/ops/bin/daily.sh

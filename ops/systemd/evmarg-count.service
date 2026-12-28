@@ -1,0 +1,9 @@
+[Unit]
+Description=EVMarg transfer count, saved so that a crash forgets little of it
+After=evmarg-firewall.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /srv/evmarg/current/ops/bin/firewall.sh save
+# Runs often, and hourly.sh reports a problem with the count.
+LogLevelMax=notice

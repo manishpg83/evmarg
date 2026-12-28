@@ -1,0 +1,18 @@
+[Unit]
+Description=EVMarg firewall and monthly transfer cap
+DefaultDependencies=no
+After=local-fs.target
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /srv/evmarg/current/ops/bin/firewall.sh load
+ExecReload=/bin/bash /srv/evmarg/current/ops/bin/firewall.sh load
+# The rules stay. Only the amount sent so far is written down, for the next start.
+ExecStop=/bin/bash /srv/evmarg/current/ops/bin/firewall.sh save
+
+[Install]
+WantedBy=sysinit.target

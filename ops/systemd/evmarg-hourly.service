@@ -1,0 +1,7 @@
+[Unit]
+Description=EVMarg hourly job: transfer, refused imports, disk, certificate and errors
+After=postgresql.service evmarg-firewall.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /srv/evmarg/current/ops/bin/hourly.sh

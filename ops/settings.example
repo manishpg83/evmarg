@@ -1,0 +1,19 @@
+# Settings of one server. Copy to /etc/evmarg/settings and fill in (ops/README.md). No secrets here.
+
+# staging or production. The deploy scripts refuse a server whose name here is not the one they expect.
+ENVIRONMENT=
+
+# The site's address, without https://. Visitors using any other name get no answer.
+DOMAIN=
+
+# "on" asks every visitor for the password in /etc/evmarg/htpasswd and keeps search engines out.
+# Always on for staging. On for production until "evmarg launch-check" passes.
+SITE_PASSWORD=on
+
+# Data the hosting plan lets the server send in a month, in GiB. From 95% the map is switched off.
+TRANSFER_ALLOWANCE_GIB=1000
+
+# How far over the allowance the server may go before everything except SSH stops, in GiB.
+# This limits the extra charge. To reopen the site early, raise it and run:
+#   sudo systemctl reload evmarg-firewall
+TRANSFER_EXTRA_GIB=500

@@ -1,0 +1,2 @@
+# Installed as /etc/sudoers.d/evmarg
+%evmarg-maintainers ALL=(evmarg_command) NOPASSWD: /usr/local/lib/evmarg/evmarg
