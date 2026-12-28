@@ -11,4 +11,4 @@ cd "$(dirname "$0")/.."
 server_for "$1"
 script=/srv/evmarg/current/ops/bin/release.sh
 ssh -t "${KEEPALIVE[@]}" "$server" "sudo bash $script rollback $1 ${2:-}" ||
-  stop_with_state "$?" "$1" "$script"
+  stop_with_state "$?" "$1"

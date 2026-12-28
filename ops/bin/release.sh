@@ -21,22 +21,21 @@ point() { # <link> <commit>: in one step, so there is no moment without the link
   ln -sfn "releases/$2" "$SITE/$1.new" && mv -T "$SITE/$1.new" "$SITE/$1"
 }
 
-# The health check, then the main journey through nginx: the page, the list of areas and a search. The
-# search is at 0, 0, where nobody is, and "refine" keeps it out of the daily totals.
-healthy() {
-  wait_for_api || { say 'The API is not healthy.' && return 1; }
-  answers /api/v1/health '"ok"' || { say 'nginx does not pass on the health check.' && return 1; }
-  answers / 'id="app"' || { say 'The home page does not open.' && return 1; }
-  answers /api/v1/site '"states"' || { say 'The API does not answer /api/v1/site.' && return 1; }
-  answers /api/v1/searches '"coverage"' '{"intent":"refine","origin":{"kind":"device","lat":0,"lon":0},
-    "radiusKm":10,"filters":{"connectorTypes":[],"networks":[],"minPowerKw":null,"hideOutOfService":true,
-    "includeLightVehicle":false}}' || { say 'A search does not work.' && return 1; }
+in_use() { [[ $1 == "$(now_running current)" || $1 == "$(now_running previous)" ]]; } # <commit>
+
+# First renames the folder: a crash halfway must not leave files missing in one that looks finished.
+remove_release() { # <commit>, never one in use
+  local folder="$SITE/releases/${1:?}"
+  if in_use "$1"; then fail "$1 is in use, so it was not deleted."; fi
+  rm -rf "$folder.partial"
+  mv -T "$folder" "$folder.partial"
+  rm -rf "$folder.partial"
 }
 
 activate() { # <commit>. Called in conditions, where "set -e" does not work, so every step has &&
   local folder="$SITE/releases/$1"
   point current "$1" && bash "$folder/ops/setup.sh" services && healthy &&
-    touch "$folder/.healthy" && rm -f "$folder/.left"
+    touch "$folder/.healthy" && rm -f "$folder/.left" && touch "$folder" # the last used, for the lists
 }
 
 # The release to return to when <commit> fails: the running one, or the one before when the running one
@@ -62,9 +61,10 @@ unpack() { # <archive> <commit> <sha256>
       return
     fi
     # The same commit was packed twice, here and by CI for example. What runs must be what was sent.
-    [[ $2 != "$(now_running current)" && $2 != "$(now_running previous)" ]] ||
+    if in_use "$2"; then
       fail 'this commit is in use here from another archive. Release a newer commit instead.'
-    rm -rf "$folder"
+    fi
+    remove_release "$2"
   fi
   rm -rf "$folder.partial"
   mkdir "$folder.partial"
@@ -79,13 +79,16 @@ unpack() { # <archive> <commit> <sha256>
   mv -T "$folder.partial" "$folder"
 }
 
-prune() { # keeps the 5 newest, and always the two in use
+releases() { # those that are complete, the last used first
+  find "$SITE/releases" -mindepth 1 -maxdepth 1 -type d ! -name '*.partial' -printf '%T@ %f\n' |
+    sort -rn | cut -d' ' -f2
+}
+
+prune() { # keeps the 5 last used, and always the two in use
   local name
-  find "$SITE/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | sort -rn |
-    tail -n +6 | cut -d' ' -f2 | while read -r name; do
-    if [[ $name != "$(now_running current)" && $name != "$(now_running previous)" ]]; then
-      rm -rf "${SITE:?}/releases/${name:?}"
-    fi
+  rm -rf "$SITE"/releases/*.partial # cut off by a crash
+  releases | tail -n +6 | while read -r name; do
+    if ! in_use "$name"; then remove_release "$name"; fi
   done
 }
 
@@ -96,11 +99,16 @@ install_release() { # <archive> <commit> <sha256>
   sha256sum --check --quiet <<<"$3  $1" || fail 'the archive was damaged on the way.'
   install -d -m 0755 "$SITE" "$SITE/releases"
   unpack "$1" "$2" "$3"
+  # The upload is not needed any more, and the connection may be lost before the operator deletes it.
+  if [[ $1 =~ ^/tmp/evmarg-release\.[A-Za-z0-9]{8}/release\.tar\.gz$ ]]; then
+    cd /
+    rm -rf "${1%/*}"
+  fi
   as_job "$SITE/releases/$2/ops/bin/release.sh" apply "$environment" "$2"
 }
 
 apply() { # <commit>, already unpacked
-  local commit=$1 folder="$SITE/releases/$1" before earlier back dump
+  local commit=$1 folder="$SITE/releases/$1" before earlier back dump returned=yes
   bash "$folder/ops/setup.sh" base
   before=$(now_running current)
   earlier=$(now_running previous)
@@ -128,12 +136,14 @@ apply() { # <commit>, already unpacked
   [[ $back != none ]] ||
     fail "$commit is live and NOT HEALTHY, and there is no earlier healthy release to go back to."
   say "Going back to $back."
+  # "previous" changes last, so that after a crash in between one of the two still names the good one.
+  activate "$back" || returned=no
   if [[ $earlier == none || $earlier == "$back" ]]; then
     rm -f "$SITE/previous"
   else
     point previous "$earlier"
   fi
-  activate "$back" || fail "NEITHER RELEASE IS HEALTHY. The site needs a person now. Backup: $dump"
+  [[ $returned == yes ]] || fail "NEITHER RELEASE IS HEALTHY. The site needs a person now. Backup: $dump"
   remains "$dump"
   fail "the new release was not healthy. $back is running again and healthy."
 }
@@ -165,6 +175,7 @@ rollback() { # [commit]
   fi
   if [[ $before != none ]]; then
     touch "$SITE/releases/$before/.left"
+    touch "$SITE/releases/$target" # still the last used
     # Pages that were opened before the rollback still ask for the files of this release.
     point previous "$before"
   fi
@@ -183,8 +194,7 @@ status() {
     if [[ -e $SITE/releases/$name/.healthy ]]; then note='was healthy'; fi
     if [[ -e $SITE/releases/$name/.left ]]; then note+=', left by a rollback'; fi
     say "  $name  $note"
-  done < <(find "$SITE/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' |
-    sort -rn | cut -d' ' -f2)
+  done < <(releases)
   if systemctl is-active --quiet evmarg-change; then say 'A CHANGE IS RUNNING NOW.'; fi
   if [[ -s $CHANGE_LOG ]]; then
     say 'The last change printed:'

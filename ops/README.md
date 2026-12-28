@@ -22,8 +22,16 @@ the release that is live, so its settings change with each release and go back w
 1. As root: make each maintainer's own account, with their SSH key. Give the right to use `sudo` only to
    the person who deploys: with it, somebody can act under another name or change the database directly,
    so the audit log no longer proves who did what. The `evmarg` command does not need it. Turn off
-   sign-in by password and by root in `/etc/ssh/sshd_config.d/`. Keep SSH on port 22: the firewall
-   opens only 22, 80 and 443, and the setup stops when SSH is not on 22.
+   sign-in by password and by root in `/etc/ssh/sshd_config.d/00-evmarg.conf`. The first value that SSH
+   reads counts, and a cloud image can bring its own file there, so the name must sort before the others.
+   Restart SSH, then ask what it really uses. All three must say `no`:
+
+   ```bash
+   sudo sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
+   ```
+
+   Keep SSH on port 22: the firewall opens only 22, 80 and 443, and the setup stops when SSH is not on 22.
+
 2. Install `nginx`, `postgresql-18`, `nftables`, `logrotate` and `certbot` from Ubuntu. Install Node.js 24
    from [NodeSource](https://github.com/nodesource/distributions) (`node_24.x`), because Ubuntu 26.04 has
    version 22. Nothing else may manage the firewall: the setup stops while the service `ufw` or `nftables`
@@ -59,14 +67,18 @@ the release that is live, so its settings change with each release and go back w
 
 ## Release and rollback
 
-The archive is `evmarg-<commit>.tar.gz`. CI makes it for each commit pushed to `main`, and GitHub keeps it 14
-days. The scripts fetch it with the GitHub CLI (`gh auth login` once), from a successful CI run on `main`
-for exactly that commit. Without such a run they stop. So release from `main` itself: a merge makes a new
-commit, and only that one has an archive.
+The archive is `evmarg-<commit>.tar.gz`. CI makes it for the last commit of a push to `main`, and GitHub
+keeps it 14 days. When pushes follow each other quickly, GitHub can skip the run of one in the middle, and
+that commit then has no archive. The scripts fetch it with the GitHub CLI (`gh auth login` once), from a
+successful CI run on `main` for exactly that commit. Without such a run they stop. So release from `main`
+itself: a merge makes a new commit, and only that one has an archive.
 
 For staging only, an archive in `release/` goes first. Make it from a committed tree:
 `npm run build && npm run release:build`. The production script never uses `release/`. Rehearse a real
 release without that file, so that staging gets the archive that production will get.
+
+The production script sends only the commit that passed the release check. When this folder is moved to
+another commit in between, it stops.
 
 ```bash
 EVMARG_STAGING_SSH=<name> bash deploy/staging.sh
@@ -74,11 +86,14 @@ EVMARG_STAGING_SSH=<name> bash deploy/rollback.sh staging
 ```
 
 A release backs up the database, runs the migrations, points the `current` link at the new version,
-restarts it, checks its health and makes one search. A failed backup or migration stops it before the
-running version is touched. A failed check puts the earlier healthy version back.
+restarts it, checks its health, opens the home page with its files and makes one search. A failed backup or
+migration stops it before the running version is touched. A failed check puts the earlier healthy version
+back.
 
 The change runs on the server as the systemd job `evmarg-change`. **Ctrl+C or a lost connection does not
-stop it.** It ends healthy, or goes back by itself. To see what runs and how the last change ended:
+stop it.** It ends healthy, or goes back by itself. Only one release, rollback or restore runs at a time,
+and a second one is refused. An upload that a lost connection left in `/tmp` is deleted by the daily job
+after a day. To see what runs and how the last change ended:
 
 ```bash
 ssh -t <name> sudo bash /srv/evmarg/current/ops/bin/release.sh status
@@ -87,8 +102,8 @@ ssh -t <name> sudo bash /srv/evmarg/current/ops/bin/release.sh status
 Only a restart of the server in the middle can leave a version that was not checked. The status then says
 "never passed its check". Run the rollback.
 
-While the API restarts, visitors get "unavailable". This is short, but it can last about 20 seconds when a
-request holds the old API open: systemd then ends it. The release waits for this.
+While the API restarts, visitors get "unavailable". This is short. If the old API does not stop by itself,
+systemd ends it after 20 seconds. The release waits for this.
 
 A rollback goes only to a version that was healthy on this server, and returns by itself when that version
 is not healthy now. A second rollback in a row needs the commit, so that it cannot bring back the version
@@ -114,7 +129,16 @@ sudo bash /srv/evmarg/current/ops/bin/restore.sh test [file]           # changes
 sudo bash /srv/evmarg/current/ops/bin/restore.sh replace-live <file>   # keeps the old data beside it
 ```
 
+`replace-live` refuses a dump in which a table is missing. Afterwards it makes the same check as a release,
+with a search, and puts the earlier data back when that fails.
+
 On a new server, do steps 1 to 4 above first, then `replace-live` with your copy.
+
+What a crash leaves behind also holds staff names. A backup that was cut off is deleted by the next backup
+that runs a day or more later. The database `evmarg_restore_...` of a restore that was cut off is deleted by
+the next restore or nightly backup. The earlier data that `replace-live` keeps, `evmarg_before_...`, is
+**never deleted by itself**. Delete it within 14 days, with the command that the restore printed. To list
+them: `sudo -u postgres psql -l`.
 
 ## The transfer cap
 
@@ -127,7 +151,8 @@ On a new server, do steps 1 to 4 above first, then `replace-live` with your copy
 The month is counted in UTC, on the server, and saved every 5 minutes. A crash forgets at most what was sent
 since then. The provider's own count decides the bill, so compare the two in the first month. To correct
 ours: `sudo bash /srv/evmarg/current/ops/bin/firewall.sh set <GiB>`. If the saved count is damaged, the
-allowance counts as used until you correct it: the map is off, and the site stays up.
+allowance counts as used until you correct it. The map is then off, and the site stays up only when
+`TRANSFER_EXTRA_GIB` is above 0. With 0, everything except SSH stops.
 
 To open the site again early, raise a setting and run `sudo systemctl reload evmarg-firewall`.
 
@@ -146,7 +171,7 @@ last result is also in `journalctl -u evmarg-hourly -u evmarg-daily -u evmarg-ba
 | `server`   | Hour   | The site does not answer, the API logged errors, the disk is 80% full or the certificate ends in 14 days |
 | `daily`    | Day    | More than 20 requests were refused (FC-12), or names older than 24 months could not be cleared           |
 | `areas`    | Day    | More than 20% of an area's visible stations are older than 180 days (FC-17). It names each area          |
-| `backup`   | Day    | The nightly backup, or one before a release, failed                                                      |
+| `backup`   | Day    | A backup failed, or old copies of the data could not be deleted                                          |
 
 A check that already reports a problem sends no second email for a new one, except `areas`, so repair the
 first soon.

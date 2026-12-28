@@ -22,9 +22,14 @@ require_root() {
 }
 
 # Only one release, rollback or restore at a time.
-take_lock() {
+try_lock() {
   exec 9>/run/lock/evmarg-change
-  flock -n 9 || fail 'another release, rollback or restore is running. See: release.sh status'
+  flock -n 9
+}
+take_lock() {
+  try_lock && return
+  say 'STOPPED: another release, rollback or restore is running, so this one did not start.' >&2
+  exit 76 # deploy/lib.sh knows this number
 }
 
 in_job() { [[ ${EVMARG_JOB:-} == yes ]]; }
@@ -132,6 +137,18 @@ create_database() { # <name>
     GRANT CONNECT ON DATABASE $1 TO evmarg_api, evmarg_command"
 }
 
+# Copies of the data that a restore makes for itself. Call it only while the lock is held: then no restore
+# runs, and what is still there was cut off by a crash.
+drop_restore_copies() {
+  local names name
+  names=$(sql postgres "SELECT datname FROM pg_database
+    WHERE datname ~ '^evmarg_restore_[0-9]{14}(_empty)?$'") || return 1
+  for name in $names; do
+    as_postgres dropdb "$name" || return 1
+    say "Deleted $name, which a restore had left behind."
+  done
+}
+
 wait_for_api() {
   local i
   for ((i = 0; i < 30; i++)); do
@@ -141,10 +158,36 @@ wait_for_api() {
   return 1
 }
 
-# Asks nginx for a page of the site, as a visitor would.
+# Asks nginx, as a visitor would.
+ask() { # <path> [more for curl]
+  curl -fsSk -m 10 --resolve "$domain:443:127.0.0.1" "https://$domain$1" "${@:2}"
+}
+
 answers() { # <path> <text that must be in the answer> [JSON to send]
   local body send=()
   if [[ -n ${3:-} ]]; then send=(-H 'Content-Type: application/json' --data-raw "$3"); fi
-  body=$(curl -fsSk -m 10 --resolve "$domain:443:127.0.0.1" "${send[@]}" "https://$domain$1") &&
-    [[ $body == *"$2"* ]]
+  body=$(ask "$1" "${send[@]}") && [[ $body == *"$2"* ]]
+}
+
+# The home page and every file in assets/ that it names. Without them the page stays blank. nginx would
+# take a missing one from the release before, so this also looks in the folder.
+home_page_opens() {
+  local page files file
+  page=$(ask /) && [[ $page == *'id="app"'* ]] || return 1
+  files=$(grep -oE '/assets/[A-Za-z0-9._-]+' <<<"$page") || return 1
+  for file in $files; do
+    [[ -s $SITE/current/web/dist$file ]] && ask "$file" -o /dev/null || return 1
+  done
+}
+
+# The health check, then the main journey through nginx: the page, the list of areas and a search. The
+# search is at 0, 0, where nobody is, and "refine" keeps it out of the daily totals.
+healthy() {
+  wait_for_api || { say 'The API is not healthy.' && return 1; }
+  answers /api/v1/health '"ok"' || { say 'nginx does not pass on the health check.' && return 1; }
+  home_page_opens || { say 'The home page does not open, or a file it needs is missing.' && return 1; }
+  answers /api/v1/site '"states"' || { say 'The API does not answer /api/v1/site.' && return 1; }
+  answers /api/v1/searches '"coverage"' '{"intent":"refine","origin":{"kind":"device","lat":0,"lon":0},
+    "radiusKm":10,"filters":{"connectorTypes":[],"networks":[],"minPowerKw":null,"hideOutOfService":true,
+    "includeLightVehicle":false}}' || { say 'A search does not work.' && return 1; }
 }

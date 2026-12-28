@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Each day (architecture, section 5). Run by evmarg-daily.timer.
+# Each day (architecture, section 5). Run by evmarg-daily.timer. It also deletes old uploads in /tmp.
 #   daily   requests refused yesterday (FC-12), and names cleared after 24 months
 #   areas   areas where rechecks have stopped, by name (FC-17)
 set -euo pipefail
@@ -64,5 +64,7 @@ areas() {
   if [[ $sent == yes ]]; then printf '%s\n' "$slugs" >"$STALE"; fi
 }
 
+# What a deploy sent and could not delete, because the connection was lost.
+find /tmp -maxdepth 1 -type d -name 'evmarg-release.????????' -mmin +$((24 * 60)) -exec rm -rf {} + || true
 daily
 areas
