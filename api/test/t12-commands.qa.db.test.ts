@@ -1,4 +1,4 @@
-// QA tests of T12: the maintainer commands. They work with the rights of the server's own database
+// QA tests of T12 and T36: the maintainer commands. They work with the rights of the server's own database
 // role, and look most at refusals. Written from the requirements, not from the program.
 import { Readable } from 'node:stream';
 import { userInfo } from 'node:os';
@@ -28,6 +28,12 @@ beforeAll(async () => {
 beforeEach(async () => {
   await resetReference(owner, today);
   await owner.query("UPDATE staff SET os_user = $1 WHERE code = 'TEST-M1'", [account]);
+  // An old check, for a command to take back. The highway is Partly covered.
+  await owner.query(
+    `INSERT INTO coverage_check (area_id, checked_on, sample_size, found, network_count,
+       largest_network_share, passed)
+     SELECT id, '2020-01-31', 20, 14, 3, 8, true FROM area WHERE slug = 'test-highway'`,
+  );
   const address = new URL(testDatabaseUrl());
   address.searchParams.set('options', '-c role=evmarg_command');
   vi.stubEnv('DATABASE_URL', address.href);
@@ -42,7 +48,7 @@ afterAll(async () => {
 });
 
 /** Runs a command in this process, with the input of a file. */
-async function evmarg(args: string[], input: string | Uint8Array = '') {
+async function evmarg(args: string[], input: string | Uint8Array | AsyncIterable<Uint8Array> = '') {
   let out = '';
   let err = '';
   const program = new Command('evmarg').exitOverride().configureOutput({
@@ -59,10 +65,10 @@ async function evmarg(args: string[], input: string | Uint8Array = '') {
     return true;
   }) as typeof process.stdout.write);
   const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
-  const bytes = Buffer.from(input);
+  const given = typeof input === 'string' ? Buffer.from(input) : input;
   Object.defineProperty(process, 'stdin', {
     configurable: true,
-    value: Readable.from(bytes.length > 0 ? [bytes] : []),
+    value: Readable.from(given instanceof Uint8Array ? (given.length > 0 ? [given] : []) : given),
   });
   let code = 0;
   try {
@@ -146,6 +152,7 @@ const changing: [name: string, args: string[], input?: string][] = [
   ['station hide', ['station', 'hide', 'T1']],
   ['station recheck', ['station', 'recheck', 'T1']],
   ['area record-check', ['area', 'record-check', 'test-town', ...numbers(50, 35, 5, 15)]],
+  ['area withdraw-check', ['area', 'withdraw-check', 'test-highway', '--on', '2020-01-31']],
   ['area set-status', ['area', 'set-status', 'test-town', 'partly-covered']],
   ['area set-status, off', ['area', 'set-status', 'test-city', 'not-covered']],
   ['geo apply', ['geo', 'apply'], geoFile(newState, newCity())],
@@ -155,6 +162,7 @@ const changing: [name: string, args: string[], input?: string][] = [
   ['network contact', ['network', 'contact', 'n3', 'phone', '1800 000 0003', ...seen]],
   ['network contact --remove', ['network', 'contact', 'n1', 'phone', '--remove']],
   ['source add', ['source', 'add', 'f9', '--name', 'F9', '--kind', 'hub', '--credit', 'F9']],
+  ['source change', ['source', 'change', 'f1', '--credit', 'New', '--url', 'https://f1.example']],
   ['source hide', ['source', 'hide', 'f1']],
   ['places load', ['places', 'load'], placeHeader + place],
   ['setting contact-email', ['setting', 'contact-email', 'new@evmarg.example']],
@@ -380,8 +388,8 @@ describe('input files', () => {
     }
   });
 
-  // Open, minor: finding Q1 in .agency/reports/T12-r1-qa.md.
-  test.fails.each([
+  // Finding Q1 in .agency/reports/T12-r1-qa.md.
+  test.each([
     ['the shape', newCity({}, { ...box(5, 5.2), note: 'a\u0000b' })],
     [
       'the road line',
@@ -402,7 +410,7 @@ describe('input files', () => {
     const { code, out, err } = await change(['geo', 'apply'], geoFile(newState, area));
     expect(await everything()).toBe(before);
     expect(out + err).not.toMatch(controls);
-    expect(code).toBe(2);
+    expect([code, err]).toEqual([2, expect.stringContaining('Feature 2 (qa-city)')]);
   });
 
   test('geo: a good area is not saved beside a bad one, or one without its state', async () => {
@@ -415,11 +423,39 @@ describe('input files', () => {
     expect(await everything()).toBe(before);
   });
 
-  // Open, minor: finding Q2 in .agency/reports/T12-r1-qa.md.
-  test.fails('geo: a reference point far outside its area is refused (BR-19)', async () => {
-    // Latitude and longitude the wrong way round, the usual mistake.
-    const city = newCity({ ref_lat: 0, ref_lon: 5.1 });
-    expect((await change(['geo', 'apply'], geoFile(newState, city))).code).not.toBe(0);
+  // Finding Q2 in .agency/reports/T12-r1-qa.md.
+  const holed = { ...box(5, 5.2) };
+  holed.coordinates = [...holed.coordinates, box(5.05, 5.15, -0.02, 0.02).coordinates[0]!];
+  const twoParts = {
+    type: 'MultiPolygon',
+    coordinates: [box(5, 5.2).coordinates, box(5.4, 5.5).coordinates],
+  };
+  test.each<[string, object, object]>([
+    ['the wrong way round', { ref_lat: 0, ref_lon: 5.1 }, box(5, 5.2)],
+    ['just outside', { ref_lat: 5.20001 }, box(5, 5.2)],
+    ['in a hole', {}, holed],
+    ['between two parts', { ref_lat: 5.3 }, twoParts],
+  ])('geo: a reference point outside its area, %s, is refused (BR-19)', async (_, at, shape) => {
+    const text = geoFile(newState, newCity(at, shape));
+    const before = await everything();
+    for (const { code, out, err } of [
+      await evmarg(['geo', 'check'], text),
+      await change(['geo', 'apply'], text),
+    ]) {
+      expect([code, out, err]).toEqual([2, '', expect.stringContaining('reference point')]);
+    }
+    expect(await everything()).toBe(before);
+  });
+
+  test.each<[string, object, object]>([
+    ['on the side', { ref_lat: 5.2 }, box(5, 5.2)],
+    ['on a corner', { ref_lat: 5, ref_lon: 0.05 }, box(5, 5.2)],
+    ['in the second part', { ref_lat: 5.45 }, twoParts],
+  ])('geo: a reference point %s is accepted', async (_, at, shape) => {
+    expect(await change(['geo', 'apply'], geoFile(newState, newCity(at, shape)))).toMatchObject({
+      code: 0,
+      err: '',
+    });
   });
 
   test.each(['id', 'state', 'name', 'context', 'alt_names', 'lat', 'lon', 'rank'])(
@@ -628,6 +664,453 @@ describe('area status', () => {
   });
 });
 
+describe('a coverage check that is taken back (T36, m2 of the T12 review)', () => {
+  const record = (slug: string, found: number, on: string) =>
+    change(['area', 'record-check', slug, ...numbers(50, found, 5, 15, on)]);
+  const withdraw = (slug: string, on: string) =>
+    change(['area', 'withdraw-check', slug, '--on', on]);
+  const set = (slug: string, status: string) => change(['area', 'set-status', slug, status]);
+  const held = async (slug: string) =>
+    (
+      await owner.query(
+        `SELECT a.status, a.verified_on AS "verifiedOn", (SELECT count(*)::int FROM coverage_check c
+           WHERE c.area_id = a.id) AS checks FROM area a WHERE slug = $1`,
+        [slug],
+      )
+    ).rows[0];
+
+  test('the wrong date of the review: refused before, Verified after', async () => {
+    await record('test-town', 20, today);
+    await record('test-town', 40, daysAgo(3));
+    expect((await set('test-town', 'verified')).code).toBe(1);
+    expect((await withdraw('test-town', today)).code).toBe(0);
+    expect((await set('test-town', 'verified')).code).toBe(0);
+    expect(await held('test-town')).toEqual({
+      ...{ status: 'verified', verifiedOn: daysAgo(3), checks: 1 },
+    });
+  });
+
+  test('the history has all of the check, who took it back and why', async () => {
+    await withdraw('test-highway', '2020-01-31');
+    expect(await audit()).toEqual([
+      {
+        ...{ staff: 1, entity: 'area', id: 'test-highway', field: 'coverageCheck', recent: true },
+        old: '2020-01-31: 14 of 20 found, 3 networks, 8 from the largest, passed',
+        new: null,
+      },
+    ]);
+  });
+
+  test('without it the area cannot be Verified again (AC-108)', async () => {
+    await record('test-town', 35, today);
+    await withdraw('test-town', today);
+    expect((await set('test-town', 'verified')).code).toBe(1);
+    // A pass that is too old does not become usable either.
+    await record('test-town', 35, '2020-01-31');
+    await record('test-town', 34, today);
+    await withdraw('test-town', today);
+    expect((await set('test-town', 'verified')).code).toBe(1);
+  });
+
+  test('a second time there is nothing to take back', async () => {
+    expect((await withdraw('test-highway', '2020-01-31')).code).toBe(0);
+    const before = await everything();
+    expect(await withdraw('test-highway', '2020-01-31')).toMatchObject({ code: 1, out: '' });
+    expect(await everything()).toBe(before);
+  });
+
+  test.each([
+    ['the check of another area', 1, ['test-town', '--on', '2020-01-31']],
+    ['an area that is not there', 1, ['nowhere', '--on', '2020-01-31']],
+    ['tomorrow', 1, ['test-highway', '--on', addDays(today, 1)]],
+    ['no date', 2, ['test-highway']],
+    ['a date that does not exist', 2, ['test-highway', '--on', '2020-02-30']],
+    ['a date in another form', 2, ['test-highway', '--on', '31-01-2020']],
+    ['SQL', 2, ["test-highway' OR 1=1 --", '--on', '2020-01-31']],
+  ])('refused: %s', async (_, code, args) => {
+    const before = await everything();
+    expect(await change(['area', 'withdraw-check', ...args])).toMatchObject({ code, out: '' });
+    expect(await everything()).toBe(before);
+  });
+
+  test('two at the same time take back one check only once', async () => {
+    const both = [1, 2].map(() => withdraw('test-highway', '2020-01-31'));
+    // The commands share the output of this process, so only the data is judged.
+    await Promise.all(both);
+    expect(await audit()).toHaveLength(1);
+  });
+
+  test('a Verified area keeps the check that it stands on', async () => {
+    const before = await everything();
+    expect(await withdraw('test-city', daysAgo(9))).toMatchObject({ code: 1, out: '' });
+    expect(await everything()).toBe(before);
+    expect((await set('test-city', 'partly-covered')).code).toBe(0);
+    expect((await withdraw('test-city', daysAgo(9))).code).toBe(0);
+  });
+
+  test('a failure entered by mistake can be taken back from a Verified area', async () => {
+    await record('test-city', 10, today);
+    expect((await withdraw('test-city', today)).code).toBe(0);
+    expect(await held('test-city')).toEqual({
+      ...{ status: 'verified', verifiedOn: daysAgo(9), checks: 1 },
+    });
+  });
+
+  test('a Verified area never loses its last passed check, one after the other (AC-108)', async () => {
+    await record('test-city', 40, daysAgo(2));
+    // The newer one takes the place of the check of 9 days ago.
+    expect((await withdraw('test-city', daysAgo(9))).code).toBe(0);
+    const { code } = await withdraw('test-city', daysAgo(2));
+    expect([code, await held('test-city')]).toEqual([1, expect.objectContaining({ checks: 1 })]);
+  });
+
+  /** What drivers are told, and whether a passed check of that day, and one that counts, are held. */
+  const told = async (slug: string) => {
+    const app = buildApp({ pool: api.pool, log: false });
+    let shown: { slug: string; status: string; verifiedOn: string | null } | undefined;
+    try {
+      const { areas } = (await app.inject(`${base}/states/test-state`)).json();
+      shown = areas.find((area: { slug: string }) => area.slug === slug);
+    } finally {
+      await app.close();
+    }
+    const { rows } = await owner.query(
+      `SELECT coalesce(bool_or(c.passed AND c.checked_on = $2), false) AS behind,
+         coalesce(bool_or(c.passed AND c.checked_on >= $3::date - interval '6 months'), false) AS counts
+       FROM coverage_check c JOIN area a ON a.id = c.area_id WHERE a.slug = $1`,
+      [slug, shown!.verifiedOn, today],
+    );
+    return { status: shown!.status, on: shown!.verifiedOn, ...rows[0] };
+  };
+
+  test('drivers read the date of the check that takes over, in the same change (BR-21)', async () => {
+    expect(await told('test-city')).toMatchObject({ status: 'verified', on: daysAgo(9) });
+    await record('test-city', 40, daysAgo(20));
+    await record('test-city', 41, daysAgo(4));
+    await record('test-city', 42, daysAgo(2));
+    expect(await told('test-city')).toMatchObject({ on: daysAgo(9) });
+    const { code, out } = await withdraw('test-city', daysAgo(9));
+    expect([code, out]).toEqual([0, expect.stringContaining(`verified on ${daysAgo(2)}`)]);
+    expect(await told('test-city')).toEqual({
+      ...{ status: 'verified', on: daysAgo(2), behind: true, counts: true },
+    });
+    const lines = (await audit()).slice(-2);
+    expect(lines).toMatchObject([
+      { staff: 1, id: 'test-city', field: 'coverageCheck', new: null },
+      { staff: 1, id: 'test-city', field: 'verifiedOn', old: daysAgo(9), new: daysAgo(2) },
+    ]);
+    // Later, only an older one is left: the date goes back.
+    await withdraw('test-city', daysAgo(4));
+    expect(await told('test-city')).toMatchObject({ on: daysAgo(2) });
+    await withdraw('test-city', daysAgo(2));
+    expect(await told('test-city')).toMatchObject({ on: daysAgo(20), behind: true });
+    expect((await withdraw('test-city', daysAgo(20))).code).toBe(1);
+  });
+
+  test('a newer failure or an expired pass does not take the place of the last pass', async () => {
+    await record('test-city', 40, '2020-01-31');
+    await record('test-city', 34, daysAgo(1));
+    const before = await everything();
+    expect(await withdraw('test-city', daysAgo(9))).toMatchObject({ code: 1, out: '' });
+    expect(await everything()).toBe(before);
+    expect((await withdraw('test-city', daysAgo(1))).code).toBe(0);
+    expect((await withdraw('test-city', daysAgo(9))).code).toBe(1);
+    expect(await told('test-city')).toMatchObject({ on: daysAgo(9), behind: true, counts: true });
+  });
+
+  test('a pass and a failure of one day: the area keeps the pass', async () => {
+    await record('test-city', 20, daysAgo(9));
+    expect((await withdraw('test-city', daysAgo(9))).code).toBe(0);
+    expect((await withdraw('test-city', daysAgo(9))).code).toBe(1);
+    expect(await told('test-city')).toMatchObject({ on: daysAgo(9), behind: true, counts: true });
+  });
+
+  test('a failure of the same day does not stand in for the pass', async () => {
+    await record('test-city', 20, daysAgo(4));
+    await record('test-city', 40, daysAgo(4));
+    expect((await withdraw('test-city', daysAgo(9))).code).toBe(0);
+    expect(await told('test-city')).toMatchObject({ on: daysAgo(4), behind: true });
+    const before = await everything();
+    expect(await withdraw('test-city', daysAgo(4))).toMatchObject({ code: 1, out: '' });
+    expect(await everything()).toBe(before);
+    // With a newer pass it can go, and the date moves.
+    await record('test-city', 40, daysAgo(2));
+    expect((await withdraw('test-city', daysAgo(4))).code).toBe(0);
+    expect(await told('test-city')).toMatchObject({ on: daysAgo(2), behind: true, counts: true });
+  });
+
+  test('an area that is not Verified gets no date from a check that is left', async () => {
+    await set('test-city', 'partly-covered');
+    await record('test-city', 40, daysAgo(2));
+    expect((await withdraw('test-city', daysAgo(9))).code).toBe(0);
+    expect(await told('test-city')).toMatchObject({ status: 'partly_covered', on: null });
+  });
+
+  test('two last checks taken back at the same time: one stays', async () => {
+    await record('test-city', 40, daysAgo(2));
+    await Promise.all([withdraw('test-city', daysAgo(9)), withdraw('test-city', daysAgo(2))]);
+    expect(await held('test-city')).toMatchObject({ status: 'verified', checks: 1 });
+    expect(await told('test-city')).toMatchObject({ behind: true, counts: true });
+  });
+
+  test('any order of recording, taking back and Verified (AC-108, BR-21)', async () => {
+    // The same numbers on every run, so that a failure can be repeated.
+    let seed = 36;
+    const pick = <T>(from: T[]): T => {
+      seed = (seed * 48271) % 2147483647;
+      return from[seed % from.length]!;
+    };
+    const days = [0, 1, 2, 9, 9, 30, 170, 200, 400].map(daysAgo);
+    const done = new Set<string>();
+    for (let round = 0; round < 8; round += 1) {
+      await resetReference(owner, today);
+      await owner.query("UPDATE staff SET os_user = $1 WHERE code = 'TEST-M1'", [account]);
+      await record('test-town', 40, daysAgo(9));
+      // Not the first city, so no 60 stations are needed and "set-status verified" can succeed.
+      expect((await set('test-town', 'verified')).code).toBe(0);
+      if (round % 2 === 1) {
+        // Verified a long time ago: the check behind the date has expired.
+        await owner.query('UPDATE coverage_check SET checked_on = $1', [daysAgo(200)]);
+        await owner.query("UPDATE area SET verified_on = $1 WHERE slug = 'test-town'", [
+          daysAgo(200),
+        ]);
+      }
+      const steps: string[] = [];
+      for (let step = 0; step < 30; step += 1) {
+        const before = await told('test-town');
+        const action = pick(['record', 'withdraw', 'withdraw', 'withdraw', 'verify']);
+        const on = pick(days);
+        const found = pick([20, 34, 35, 40]);
+        const { code } =
+          action === 'record'
+            ? await record('test-town', found, on)
+            : action === 'withdraw'
+              ? await withdraw('test-town', on)
+              : await set('test-town', 'verified');
+        done.add(`${action} ${code}`);
+        steps.push(`${action} ${on} ${found}: ${code}`);
+        const after = await told('test-town');
+        expect([steps, code < 2, after]).toEqual([
+          steps,
+          true,
+          {
+            ...{ status: 'verified', on: after.on, behind: true },
+            // One that counts is never lost. An expired area has none until one is recorded.
+            counts: before.counts || after.counts,
+          },
+        ]);
+      }
+    }
+    // Each kind of step was both accepted and, where it can be, refused.
+    expect([...done].sort()).toEqual([
+      ...['record 0', 'verify 0', 'verify 1', 'withdraw 0', 'withdraw 1'],
+    ]);
+  }, 300_000);
+});
+
+describe('an area changes its type (found with T36, not caused by it)', () => {
+  // The sample of a city is not a valid sample of a highway, or the other way round (section 8.5).
+  test.fails('it is not Verified by a check of the other type (AC-108, BR-21)', async () => {
+    const line = { type: 'LineString', coordinates: [[0, 0], [0, 0.2]] }; // prettier-ignore
+    const { code } = await change(
+      ['geo', 'apply'],
+      geoFile(
+        feature(
+          {
+            ...{ kind: 'area', state: 'test-state', slug: 'test-city', name: 'Test City' },
+            ...{
+              type: 'highway',
+              ref_name: 'City centre',
+              ref_lat: 0,
+              ref_lon: 0,
+              road_line: line,
+            },
+          },
+          box(-0.05, 0.25),
+        ),
+      ),
+    );
+    const { rows } = await owner.query(
+      `SELECT a.type, a.status, c.sample_size AS sample FROM area a
+       JOIN coverage_check c ON c.area_id = a.id WHERE a.slug = 'test-city'`,
+    );
+    expect([code, rows]).not.toEqual([0, [{ type: 'highway', status: 'verified', sample: 50 }]]);
+  });
+
+  test.fails('nor can it become Verified by one (AC-108)', async () => {
+    // Enough for a highway. A city needs 20 stations from 5 networks.
+    const recorded = await change(['area', 'record-check', 'test-highway', ...numbers(8, 6, 3, 4)]);
+    const applied = await change(
+      ['geo', 'apply'],
+      geoFile(
+        feature(
+          {
+            ...{ kind: 'area', state: 'test-state', slug: 'test-highway', name: 'Test Highway' },
+            ...{ type: 'city', ref_name: 'Centre', ref_lat: 0.3, ref_lon: 0 },
+          },
+          box(0.25, 0.45),
+        ),
+      ),
+    );
+    const { code } = await change(['area', 'set-status', 'test-highway', 'verified']);
+    expect([recorded.code, applied.code, code]).not.toEqual([0, 0, 0]);
+  });
+});
+
+describe('a source is corrected (T36, m5 and m6 of the T12 review)', () => {
+  const edit = (...args: string[]) => change(['source', 'change', ...args]);
+
+  test('drivers read the new credit and website, and nothing else changes', async () => {
+    const rest = async () =>
+      (
+        await owner.query(
+          `SELECT to_jsonb(s) - 'credit_text' - 'url' AS s FROM source s ORDER BY id`,
+        )
+      ).rows;
+    const before = await rest();
+    expect(
+      (await edit('f1', '--credit', 'Right & “good”', '--url', 'https://f1.example/a')).code,
+    ).toBe(0);
+    expect(await rest()).toEqual(before);
+    const app = buildApp({ pool: api.pool, log: false });
+    try {
+      const { sources } = (await app.inject(`${base}/about-data`)).json();
+      expect(sources).toContainEqual(
+        expect.objectContaining({ creditText: 'Right & “good”', url: 'https://f1.example/a' }),
+      );
+    } finally {
+      await app.close();
+    }
+    expect(await audit()).toMatchObject([
+      { staff: 1, entity: 'source', id: 'f1', field: 'creditText', new: 'Right & “good”' },
+      {
+        staff: 1,
+        entity: 'source',
+        id: 'f1',
+        field: 'url',
+        old: null,
+        new: 'https://f1.example/a',
+      },
+    ]);
+  });
+
+  test('only what is different is recorded, and nothing for a repeat', async () => {
+    await edit('f1', '--url', 'https://f1.example');
+    await edit('f1', '--url', 'https://f1.example', '--credit', 'New');
+    expect((await audit()).map(({ field }) => field)).toEqual(['url', 'creditText']);
+    const before = await everything();
+    expect(await edit('f1', '--credit', 'New')).toMatchObject({
+      ...{ code: 0, out: expect.stringContaining('Nothing was changed') },
+    });
+    expect(await everything()).toBe(before);
+  });
+
+  test.each([
+    ['nothing to change', 2, ['f1']],
+    ['an unknown source', 1, ['f99', '--credit', 'X']],
+    ['an empty credit', 2, ['f1', '--credit', ' ']],
+    ['a credit of 301 characters', 2, ['f1', '--credit', 'x'.repeat(301)]],
+    ['a hidden character', 2, ['f1', '--credit', 'a\u202eb']],
+    ['a formula', 2, ['f1', '--credit', '=1+1']],
+    ['an empty website', 2, ['f1', '--url', '']],
+    ['a website that runs a script', 2, ['f1', '--url', 'javascript:alert(1)']],
+    ['a website with a password', 2, ['f1', '--url', 'https://a:b@f1.example']],
+    ['a good credit with a bad website', 2, ['f1', '--credit', 'Good', '--url', 'f1']],
+    ['another setting', 2, ['f1', '--credit', 'Good', '--agreement', today]],
+  ])('refused: %s', async (_, code, args) => {
+    const before = await everything();
+    expect(await edit(...args)).toMatchObject({ code, out: '' });
+    expect(await everything()).toBe(before);
+  });
+
+  test('a new source has its credit and website in the history', async () => {
+    const site = 'https://f9.example';
+    const about = ['--name', 'F9', '--kind', 'hub', '--credit', 'By F9', '--url', site];
+    await change(['source', 'add', 'f9', ...about]);
+    expect(await audit()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'creditText', old: null, new: 'By F9' }),
+        expect.objectContaining({ field: 'url', old: null, new: site }),
+      ]),
+    );
+  });
+
+  test('and its licence, which "source show" then has no need to record (T36, n2)', async () => {
+    const licence = ['--licence-name', 'CC BY 4.0', '--licence-url', 'https://f9.example/l'];
+    await change([
+      'source',
+      'add',
+      'f9',
+      '--name',
+      'F9',
+      '--kind',
+      'hub',
+      '--credit',
+      'F9',
+      ...licence,
+    ]);
+    await change(['source', 'show', 'f9', '--agreement', today]);
+    const lines = (await audit()).filter(({ field }) => field.startsWith('licence'));
+    expect(lines).toMatchObject([
+      { staff: 1, id: 'f9', field: 'licenceName', old: null, new: 'CC BY 4.0', recent: true },
+      { staff: 1, id: 'f9', field: 'licenceUrl', old: null, new: 'https://f9.example/l' },
+    ]);
+    const app = buildApp({ pool: api.pool, log: false });
+    try {
+      const { sources } = (await app.inject(`${base}/about-data`)).json();
+      expect(sources).toContainEqual(
+        expect.objectContaining({ licenceName: 'CC BY 4.0', licenceUrl: 'https://f9.example/l' }),
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('a source without a licence or a website has no empty lines for them', async () => {
+    await change(['source', 'add', 'f9', '--name', 'F9', '--kind', 'hub', '--credit', 'F9']);
+    expect((await audit()).map(({ field }) => field)).toEqual(['added', 'display', 'creditText']);
+  });
+
+  test.each([
+    ['--agreement', today],
+    ['--licence-name', 'CC BY 4.0'],
+    ['--licence-url', 'https://l.example'],
+  ])('our own list takes no %s', async (...option) => {
+    await change(['source', 'hide', 'own']);
+    const before = await everything();
+    expect((await change(['source', 'show', 'own', ...option])).code).toBe(2);
+    expect(await everything()).toBe(before);
+    expect((await change(['source', 'show', 'own'])).code).toBe(0);
+  });
+});
+
+describe('names with control characters, put straight into the database (T36, m4)', () => {
+  test('no answer sends them to the screen or adds a line', async () => {
+    const nasty = 'X\u001b[2J\u009b31m\u202e\nok       BR-16  false';
+    await owner.query('UPDATE network SET name = $1 || slug', [nasty]);
+    await owner.query("UPDATE area SET name = $1 || slug WHERE slug <> 'test-town'", [nasty]);
+    await owner.query("UPDATE source SET name = $1 WHERE code = 'f1'", [nasty]);
+    await change(['station', 'recheck', 'T9']);
+    const answers = [
+      await evmarg(['launch-check']),
+      await evmarg(['recheck', 'list']),
+      await change(['network', 'alias', 'n1', 'Again']),
+      await change(['network', 'rename', 'n1', 'Again 2']),
+      await change(['network', 'contact', 'n3', 'phone', '1912', ...seen]),
+      await change(['area', 'withdraw-check', 'test-highway', '--on', '2020-01-31']),
+      await change(['area', 'withdraw-check', 'test-highway', '--on', '2020-01-31']),
+      await change(['area', 'set-status', 'test-city', 'not-covered']),
+      await change(['source', 'change', 'f1', '--credit', 'New']),
+      await change(['source', 'hide', 'f1']),
+      await evmarg(['leads', 'list']),
+    ];
+    expect(answers.map(({ code }) => code)).toEqual([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+    for (const { out, err } of answers) {
+      expect(out + err).not.toMatch(/(?!\n)[\p{Cc}\p{Cf}]|^ok {7}BR-16 {2}false/mu);
+    }
+  });
+});
+
 describe('recheck list (AC-83)', () => {
   const ids = async (...args: string[]) =>
     (
@@ -675,6 +1158,23 @@ describe('recheck list (AC-83)', () => {
     expect(await ids()).toContain('D1');
     await load({});
     expect(await ids()).not.toContain('D1');
+  });
+
+  test('what "station recheck" promises about the next check is true (T36, m3)', async () => {
+    const load = async (changes: Row) => {
+      const bytes = csvFile([row({ checked_on: today, reviewed_on: today, ...changes })]);
+      const { planCode } = await checkImport(owner, { source: 'own', bytes });
+      const input = { source: 'own', bytes, planCode: planCode! };
+      await applyImport(owner, { staffId: 1, reason: 'QA' }, input);
+    };
+    await load({ checked_on: daysAgo(1), reviewed_on: daysAgo(1) });
+    expect((await change(['station', 'recheck', 'D1'])).out).toContain('made today or later');
+    await load({});
+    expect(await ids()).not.toContain('D1');
+
+    expect((await change(['station', 'recheck', 'D1'])).out).toContain('later date');
+    await load({ name: 'Second check of today' });
+    expect(await ids()).toContain('D1');
   });
 });
 
@@ -785,8 +1285,8 @@ describe('two at once', () => {
     expect(await everything()).toBe(before);
   });
 
-  // Open, minor: finding Q3 in .agency/reports/T12-r1-qa.md.
-  test.fails('a maintainer who loses the right while the command waits is refused', async () => {
+  // Finding Q3 in .agency/reports/T12-r1-qa.md, and m1 in T12-r1-review.md.
+  test('a maintainer who loses the right while the command waits is refused', async () => {
     let waiting: ReturnType<typeof change> | undefined;
     await inTransaction(owner, async (client) => {
       waiting = change(['station', 'hide', 'T1']);
@@ -801,7 +1301,31 @@ describe('two at once', () => {
       );
       await client.query("UPDATE staff SET disabled_at = now() WHERE code = 'TEST-M1'");
     });
-    expect((await waiting)!.code).toBe(3);
+    expect(await waiting).toMatchObject({ code: 3, out: '' });
+    expect(
+      (await owner.query('SELECT 1 FROM station WHERE hidden_reason IS NOT NULL')).rows,
+    ).toEqual([]);
+    expect(await audit()).toMatchObject([{ staff: 1, id: 'T1', field: 'refused' }]);
+  });
+
+  test.each([
+    ['geo apply', ['geo', 'apply', '--reason', 'QA'], geoFile(newState, newCity())],
+    ['geo check', ['geo', 'check'], geoFile(newState, newCity())],
+    ['places load', ['places', 'load', '--reason', 'QA'], placeHeader + place],
+  ])('%s: the right is lost while it reads the file', async (_, args, text) => {
+    const kept = async () => {
+      const found = ['state', 'area', 'place'].map((t) => owner.query(`SELECT * FROM ${t}`));
+      return JSON.stringify((await Promise.all(found)).map(({ rows }) => rows));
+    };
+    const before = await kept();
+    const slow = (async function* () {
+      yield Buffer.from(text.slice(0, 40));
+      await owner.query("UPDATE staff SET is_maintainer = false WHERE code = 'TEST-M1'");
+      yield Buffer.from(text.slice(40));
+    })();
+    expect(await evmarg(args, slow)).toMatchObject({ code: 3, out: '' });
+    expect(await kept()).toBe(before);
+    expect(await audit()).toHaveLength(args.includes('QA') ? 1 : 0);
   });
 
   test('a change that waits too long is refused, and changes nothing', async () => {

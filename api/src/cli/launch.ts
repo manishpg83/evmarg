@@ -4,8 +4,9 @@ import type { PoolClient } from 'pg';
 import { CommandError } from '../command.ts';
 import { getSettings } from '../db/lists.ts';
 import { holdsReferenceData } from '../db/reference.ts';
+import { printable } from '../import/text.ts';
 import { firstArea, statusName, verifiedConditions, type Condition } from './area.ts';
-import { reads, runRead, type ReadOptions } from './shared.ts';
+import { reads, runRead, shownName, type ReadOptions } from './shared.ts';
 
 interface LaunchCheck {
   ready: boolean;
@@ -47,7 +48,7 @@ export async function checkLaunch(client: PoolClient, today: string): Promise<La
     [today, areaIds],
   );
   const large = networks.filter(({ stations }) => stations >= 3);
-  const list = networks.map(({ name, stations }) => `${name} ${stations}`).join(', ');
+  const list = networks.map(({ name, stations }) => `${shownName(name)} ${stations}`).join(', ');
   conditions.push({
     id: 'SM-7',
     met: large.length >= 5,
@@ -57,13 +58,14 @@ export async function checkLaunch(client: PoolClient, today: string): Promise<La
   });
 
   const { contactEmail } = await getSettings(client);
+  const address = printable(contactEmail ?? '', 254);
   const real = contactEmail !== null && !madeUp.test(contactEmail);
   conditions.push({
     id: 'AC-118',
     met: real,
     detail: real
-      ? `Contact email address: ${contactEmail}`
-      : `Contact email address: ${contactEmail === null ? 'not set' : `${contactEmail} is not a real one`}`,
+      ? `Contact email address: ${address}`
+      : `Contact email address: ${contactEmail === null ? 'not set' : `${address} is not a real one`}`,
   });
 
   const { rows: shown } = await client.query<{ code: string }>(

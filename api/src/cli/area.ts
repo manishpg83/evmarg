@@ -8,9 +8,11 @@ import { DataProblem } from '../domain/problems.ts';
 import { BadInput } from '../import/text.ts';
 import {
   changes,
+  date,
   pastDate,
   reassignedLines,
   runChange,
+  shownName,
   slug as areaSlug,
   wholeNumber,
   within5Minutes,
@@ -25,12 +27,17 @@ export const statusName: Record<Status, string> = {
   not_covered: 'Not yet covered',
 };
 
-export interface AreaFound extends Pick<Area, 'id' | 'slug' | 'name' | 'type' | 'status'> {
+export interface AreaFound extends Pick<
+  Area,
+  'id' | 'slug' | 'name' | 'type' | 'status' | 'verifiedOn'
+> {
+  /** Safe to print. Only for the answer of a command. */
+  name: string;
   /** The oldest area of its type: the first city area or the first highway stretch (BR-16, BR-21). */
   first: boolean;
 }
 
-const areaColumns = `id, slug, name, type, status,
+const areaColumns = `id, slug, name, type, status, verified_on AS "verifiedOn",
   id = (SELECT min(b.id) FROM area b WHERE b.type = a.type) AS first`;
 
 async function findArea(client: PoolClient, slug: string): Promise<AreaFound> {
@@ -39,7 +46,7 @@ async function findArea(client: PoolClient, slug: string): Promise<AreaFound> {
     [slug],
   );
   if (!rows[0]) throw new DataProblem(`There is no area "${slug}".`);
-  return rows[0];
+  return { ...rows[0], name: shownName(rows[0].name) };
 }
 
 export async function firstArea(client: PoolClient, type: Area['type']): Promise<AreaFound | null> {
@@ -47,7 +54,7 @@ export async function firstArea(client: PoolClient, type: Area['type']): Promise
     `SELECT ${areaColumns} FROM area a WHERE type = $1 ORDER BY id LIMIT 1`,
     [type],
   );
-  return rows[0] ?? null;
+  return rows[0] ? { ...rows[0], name: shownName(rows[0].name) } : null;
 }
 
 interface CoverageCheck {
@@ -74,6 +81,13 @@ async function latestCheck(
   return rows[0] ?? null;
 }
 
+function checkText(check: CoverageCheck | null): string {
+  if (!check) return 'no coverage check is recorded';
+  const { checkedOn, found, sample, passed, current } = check;
+  const age = current ? '' : ', but it is older than 6 months';
+  return `coverage check of ${checkedOn}: ${found} of ${sample} found, ${passed ? 'passed' : 'not passed'}${age}`;
+}
+
 export interface Condition {
   /** The rule it comes from. */
   id: string;
@@ -90,17 +104,11 @@ export async function verifiedConditions(
 ): Promise<Condition[]> {
   const city = area.type === 'city';
   const check = await latestCheck(client, area.id, today);
-  const result = (): string => {
-    if (!check) return 'no coverage check is recorded';
-    const { checkedOn, found, sample, passed, current } = check;
-    const age = current ? '' : ', but it is older than 6 months';
-    return `coverage check of ${checkedOn}: ${found} of ${sample} found, ${passed ? 'passed' : 'not passed'}${age}`;
-  };
   const conditions: Condition[] = [
     {
       id: city ? 'SM-9' : 'SM-12',
       met: check !== null && check.passed && check.current,
-      detail: `${area.name}: ${result()}`,
+      detail: `${area.name}: ${checkText(check)}`,
     },
   ];
   if (city && !area.first) return conditions;
@@ -168,6 +176,11 @@ function checkSample(type: Area['type'], { sample, found, networks, largest }: S
   }
 }
 
+/** For the audit log: everything that the check holds. */
+const loggedCheck = ({ on, sample, found, networks, largest }: Sample, passed: boolean): string =>
+  `${on}: ${found} of ${sample} found, ${networks} networks, ` +
+  `${largest} from the largest, ${passed ? 'passed' : 'not passed'}`;
+
 async function recordCheck(client: PoolClient, by: By, slug: string, input: Sample) {
   const area = await findArea(client, slug);
   checkSample(area.type, input);
@@ -180,13 +193,7 @@ async function recordCheck(client: PoolClient, by: By, slug: string, input: Samp
     [area.id, on, sample, found, networks, largest, passed],
   );
   await writeAudit(client, by, 'area', slug, [
-    {
-      field: 'coverageCheck',
-      oldValue: null,
-      newValue:
-        `${on}: ${found} of ${sample} found, ${networks} networks, ` +
-        `${largest} from the largest, ${passed ? 'passed' : 'not passed'}`,
-    },
+    { field: 'coverageCheck', oldValue: null, newValue: loggedCheck(input, passed) },
   ]);
   return { area: slug, name: area.name, status: area.status, ...input, passed };
 }
@@ -202,6 +209,92 @@ function checkLines(result: Awaited<ReturnType<typeof recordCheck>>): string[] {
     lines.push(`Change it within 7 days (BR-21): evmarg area set-status ${area} partly-covered`);
   }
   return lines;
+}
+
+/** Whether a passed check of this day is held that is not older than 6 months. */
+async function hasPassOn(
+  client: PoolClient,
+  areaId: number,
+  on: string | null,
+  today: string,
+): Promise<boolean> {
+  const { rows } = await client.query<{ any: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM coverage_check WHERE area_id = $1 AND checked_on = $2 AND passed
+       AND checked_on >= $3::date - interval '6 months') AS any`,
+    [areaId, on, today],
+  );
+  return rows[0]!.any;
+}
+
+/**
+ * Takes back a check that was entered with a wrong date, a wrong number or for the wrong area. All of
+ * it stays in the audit log, which no command can change. Two of the same day: the one entered last.
+ *
+ * A Verified area keeps a check that it can stand on: the one with the date that drivers see, or else
+ * the newest, which then gives the date.
+ */
+async function withdrawCheck(client: PoolClient, by: By, slug: string, on: string) {
+  const area = await findArea(client, slug);
+  const today = dateInIndia();
+  const { rows } = await client.query<Omit<Sample, 'on'> & { passed: boolean }>(
+    `DELETE FROM coverage_check WHERE id = (
+       SELECT max(id) FROM coverage_check WHERE area_id = $1 AND checked_on = $2)
+     RETURNING sample_size AS sample, found, network_count AS networks,
+       largest_network_share AS largest, passed`,
+    [area.id, on],
+  );
+  const newest = await latestCheck(client, area.id, today);
+  if (!rows[0]) {
+    throw new DataProblem(
+      `${area.name} has no coverage check of ${on}. The newest: ${checkText(newest)}.`,
+    );
+  }
+  const { passed, ...numbers } = rows[0];
+  const input = { on, ...numbers };
+  const usable = newest !== null && newest.passed && newest.current;
+  const { name, status } = area;
+  const standing =
+    status === 'verified' && (await hasPassOn(client, area.id, area.verifiedOn, today));
+  // Drivers must not go on seeing Verified with nothing behind it (AC-108). To take back a check that
+  // did not pass is always allowed, because no area stands on it.
+  if (status === 'verified' && passed && !standing && !usable) {
+    throw new DataProblem(
+      `${name} is Verified because of this check, and no other check can take its place. ` +
+        'Nothing was changed. Record the right check first, or use: ' +
+        `evmarg area set-status ${slug} partly-covered`,
+    );
+  }
+  await writeAudit(client, by, 'area', slug, [
+    { field: 'coverageCheck', oldValue: loggedCheck(input, passed), newValue: null },
+  ]);
+  let { verifiedOn } = area;
+  let reassigned: Reassigned = { moved: [], outside: [], returned: [] };
+  if (status === 'verified' && !standing && usable) {
+    // Drivers must not go on seeing the date of a check that is gone (BR-21).
+    verifiedOn = newest.checkedOn;
+    reassigned = await setAreaStatus(client, by, slug, status, verifiedOn);
+  }
+  const dateMoved = verifiedOn !== area.verifiedOn;
+  const withdrawn = { ...input, passed };
+  return {
+    ...{ area: slug, name, status, verifiedOn, dateMoved, withdrawn, newest, usable },
+    ...reassigned,
+  };
+}
+
+function withdrawnLines(result: Awaited<ReturnType<typeof withdrawCheck>>): string[] {
+  const { area, name, status, verifiedOn, dateMoved, withdrawn, newest, usable } = result;
+  const { on, found, sample } = withdrawn;
+  const lines = [
+    `${name}: the coverage check of ${on} (${found} of ${sample} found) is withdrawn. It stays in the history.`,
+    `What counts now: ${checkText(newest)}.`,
+    `The status is still ${statusName[status]}${verifiedOn === null ? '' : `, verified on ${verifiedOn}`}.`,
+  ];
+  if (dateMoved) lines.push(`That is the date drivers see now. ${within5Minutes}`);
+  if (status === 'verified' && !usable) {
+    lines.push(`Change it within 7 days (BR-21): evmarg area set-status ${area} partly-covered`);
+  }
+  return [...lines, ...reassignedLines(result)];
 }
 
 interface StatusResult extends Reassigned {
@@ -297,6 +390,21 @@ export function addAreaCommand(program: Command): void {
         checkLines,
       );
     });
+  changes(
+    command
+      .command('withdraw-check')
+      .description('Take back a coverage check that was entered wrongly. The history keeps it'),
+  )
+    .argument('<slug>', 'area, such as test-city', areaSlug)
+    .requiredOption('--on <date>', 'the day that was entered for the check', date)
+    .action((slug: string, options: ChangeOptions & { on: string }) =>
+      runChange(
+        { command: 'area withdraw-check', entity: 'area', entityId: slug },
+        options,
+        (client, by) => withdrawCheck(client, by, slug, options.on),
+        withdrawnLines,
+      ),
+    );
   changes(command.command('set-status').description('Change what drivers are told about an area'))
     .argument('<slug>', 'area, such as test-city', areaSlug)
     .argument('<status>', 'verified, partly-covered or not-covered')

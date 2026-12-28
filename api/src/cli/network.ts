@@ -12,6 +12,7 @@ import {
   checkWebAddress,
   pastDate,
   runChange,
+  shownName,
   within5Minutes,
   words,
   type ChangeOptions,
@@ -57,7 +58,9 @@ async function addNetwork(client: PoolClient, by: By, name: string) {
   refuseNotKnown(name);
   const held = await meaning(client, name);
   if (held)
-    throw new DataProblem(`"${name}" already means the network ${held.name} (${held.slug}).`);
+    throw new DataProblem(
+      `"${name}" already means the network ${shownName(held.name)} (${held.slug}).`,
+    );
   const { slug } = await networkForSpelling(client, by, name);
   return { network: slug, name };
 }
@@ -68,8 +71,8 @@ async function renameNetwork(client: PoolClient, by: By, network: string, name: 
   const other = await meaning(client, name);
   if (other && other.id !== held.id) {
     throw new DataProblem(
-      `"${name}" already means the network ${other.name} (${other.slug}). To make them one ` +
-        `network, use: evmarg network alias ${held.slug} "${other.name}"`,
+      `"${name}" already means the network ${shownName(other.name)} (${other.slug}). To make them one ` +
+        `network, use: evmarg network alias ${held.slug} "${shownName(other.name)}"`,
     );
   }
   if (held.name !== name) {
@@ -101,13 +104,14 @@ async function addSpelling(client: PoolClient, by: By, network: string, spelling
 
 function spellingLines(result: Awaited<ReturnType<typeof addSpelling>>): string[] {
   const { network, name, spelling, changed, moved, kept } = result;
-  if (!changed) return [`"${spelling}" already means ${name} (${network}). Nothing was changed.`];
-  const lines = [`"${spelling}" now means ${name} (${network}).`];
+  if (!changed)
+    return [`"${spelling}" already means ${shownName(name)} (${network}). Nothing was changed.`];
+  const lines = [`"${spelling}" now means ${shownName(name)} (${network}).`];
   if (moved.length > 0)
     lines.push(`Stations that moved to it: ${moved.join(', ')}.`, within5Minutes);
   if (kept) {
     lines.push(
-      `The network ${kept.name} (${kept.network}) stays, because it has other spellings, stations ` +
+      `The network ${shownName(kept.name)} (${kept.network}) stays, because it has other spellings, stations ` +
         'or a contact.',
     );
   }
@@ -157,7 +161,7 @@ async function setContact(
   );
   const held = rows[0] ?? null;
   if (!contact) {
-    if (!held) throw new DataProblem(`We hold no ${kind} for ${name}.`);
+    if (!held) throw new DataProblem(`We hold no ${kind} for ${shownName(name)}.`);
     await client.query('DELETE FROM network_contact WHERE network_id = $1 AND kind = $2', [
       id,
       kind,
@@ -166,7 +170,7 @@ async function setContact(
     // BR-17: the details that were seen last are used.
     if (held && contact.seenOn < held.seenOn) {
       throw new DataProblem(
-        `We hold a ${kind} of ${name} that was seen later, on ${held.seenOn}. ` +
+        `We hold a ${kind} of ${shownName(name)} that was seen later, on ${held.seenOn}. ` +
           'If that one is wrong, take it away first with --remove.',
       );
     }
@@ -188,7 +192,8 @@ async function setContact(
 }
 
 function contactLines(result: Awaited<ReturnType<typeof setContact>>): string[] {
-  const { name, kind, contact, changed } = result;
+  const { kind, contact, changed } = result;
+  const name = shownName(result.name);
   if (!contact) return [`The ${kind} of ${name} was removed. ${within5Minutes}`];
   if (!changed) return [`This ${kind} of ${name} was already saved. Nothing was changed.`];
   const lines = [`The ${kind} of ${name} is ${contact.value}. ${within5Minutes}`];
@@ -265,7 +270,7 @@ export function addNetworkCommand(program: Command): void {
         ({ from, to }) => [
           from === to
             ? `Its name is already ${to}. Nothing was changed.`
-            : `${from} is now called ${to}. ${within5Minutes}`,
+            : `${shownName(from)} is now called ${to}. ${within5Minutes}`,
         ],
       ),
     );

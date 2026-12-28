@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { closeSync, openSync, readFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import { Command, CommanderError } from 'commander';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CommandError } from '../command.ts';
@@ -14,6 +15,7 @@ import { loadStates } from '../db/states.ts';
 import { addTotals } from '../db/totals.ts';
 import { addDays, dateInIndia } from '../domain/dates.ts';
 import { testDatabaseUrl } from '../env.ts';
+import { createApiRolePool } from '../http/testing.ts';
 import { applyImport, checkImport } from '../import/run.ts';
 import { csvFile, row, type Row } from '../import/testing.ts';
 import { saveGeo, readGeoFile, tryGeo } from './geo.ts';
@@ -170,6 +172,7 @@ describe('who may run a command (FC-11)', () => {
     ['station', 'recheck', 'T1'],
     ['area', 'set-status', 'test-town', 'partly-covered'],
     ['area', 'record-check', 'test-town', ...cityCheck()],
+    ['area', 'withdraw-check', 'test-city', '--on', daysAgo(9)],
     ['geo', 'apply'],
     ['network', 'add', 'New'],
     ['network', 'rename', 'n1', 'New'],
@@ -178,6 +181,7 @@ describe('who may run a command (FC-11)', () => {
     ['source', 'add', 'f2', '--name', 'F2', '--kind', 'hub', '--credit', 'F2'],
     ['source', 'show', 'f1', '--agreement', today],
     ['source', 'hide', 'f1'],
+    ['source', 'change', 'f1', '--credit', 'New'],
     ['places', 'load'],
     ['setting', 'contact-email', 'new@evmarg.example'],
     ['staff', 'add', 'EV-C1', '--name', 'New'],
@@ -207,6 +211,108 @@ describe('who may run a command (FC-11)', () => {
       "SELECT staff_id AS id, field, new_value AS value FROM audit_log WHERE reason = 'Test'",
     );
     expect(rows).toEqual([{ id: 2, field: 'refused', value: 'not a maintainer' }]);
+  });
+
+  /** Holds the turn of the others until the command waits for it, then does "sql" and lets it go. */
+  const whileWaiting = async (run: () => ReturnType<typeof evmarg>, sql: string) => {
+    let waiting: ReturnType<typeof evmarg> | undefined;
+    await inTransaction(pool, async (client) => {
+      waiting = run();
+      await vi.waitFor(
+        async () => {
+          const { rowCount } = await pool.query(
+            "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+          );
+          expect(rowCount).toBe(1);
+        },
+        { timeout: 10_000 },
+      );
+      await client.query(sql);
+    });
+    return waiting!;
+  };
+  const files: Record<string, string> = {
+    geo: JSON.stringify({
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { kind: 'state', slug: 'new-state', name: 'New State' },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [0, 5],
+                [1, 5],
+                [1, 6],
+                [0, 5],
+              ],
+            ],
+          },
+        },
+      ],
+    }),
+    places:
+      'id,state,name,context,alt_names,lat,lon,rank\nadd-new,test-state,New,Test State,,0.6,0,4\n',
+  };
+
+  /** Gives the command the file that it reads, while "work" runs. */
+  const withFile = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
+    const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+    Object.defineProperty(process, 'stdin', {
+      configurable: true,
+      value: Readable.from([Buffer.from(files[name] ?? '')]),
+    });
+    try {
+      return await work();
+    } finally {
+      Object.defineProperty(process, 'stdin', stdin);
+    }
+  };
+
+  test.each([
+    ...changing.map((args) => [args, 'is_maintainer = false'] as const),
+    [['station', 'hide', 'T1'], 'disabled_at = now()'] as const,
+    // Disabled and added back for another account.
+    [['station', 'hide', 'T1'], "os_user = 'other'"] as const,
+  ])('%j: refused when the right is lost while it waits (%s)', async (args, loss) => {
+    const { code, out } = await withFile(args[0]!, () =>
+      whileWaiting(() => change(...args), `UPDATE staff SET ${loss} WHERE code = 'TEST-M1'`),
+    );
+    expect([code, out]).toEqual([3, '']);
+    const { rows } = await pool.query(
+      "SELECT staff_id AS id, field FROM audit_log WHERE reason = 'Test'",
+    );
+    // The account is nobody's in the last case, so only the system log has it.
+    expect(rows).toEqual(loss.startsWith('os_user') ? [] : [{ id: 1, field: 'refused' }]);
+  });
+
+  test('geo check: refused too, but not in the audit log, as it only reads', async () => {
+    const check = () => evmarg('geo', 'check');
+    expect(await withFile('geo', check)).toMatchObject({ code: 0 });
+    const { code, out } = await withFile('geo', () =>
+      whileWaiting(check, "UPDATE staff SET is_maintainer = false WHERE code = 'TEST-M1'"),
+    );
+    expect([code, out]).toEqual([3, '']);
+    const { rowCount } = await pool.query("SELECT 1 FROM audit_log WHERE field = 'refused'");
+    expect(rowCount).toBe(0);
+  });
+
+  test('the new commands need no more than the rights of evmarg_command', async () => {
+    const api = await createApiRolePool(pool, testDatabaseUrl());
+    try {
+      const address = new URL(testDatabaseUrl());
+      address.searchParams.set('options', '-c role=evmarg_command');
+      vi.stubEnv('DATABASE_URL', address.href);
+      const codes = [
+        await change('area', 'record-check', 'test-town', ...cityCheck()),
+        await change('area', 'withdraw-check', 'test-town', '--on', today),
+        await change('source', 'change', 'f1', '--credit', 'New', '--url', 'https://new.example'),
+      ].map(({ code }) => code);
+      expect(codes).toEqual([0, 0, 0]);
+    } finally {
+      await api.remove();
+    }
   });
 
   test.each(reading)('%s %s: only a maintainer can read it', async (...args) => {
@@ -277,6 +383,14 @@ describe('station', () => {
       line('recheckRequestedOn', null, today),
       line('recheckReason', null, 'Test'),
     ]);
+  });
+
+  test('recheck of a station checked today says that only a later check answers it', async () => {
+    await importRow({});
+    expect((await change('station', 'recheck', 'D1')).out).toContain('with a later date');
+    await importRow({ name: 'Same day again' });
+    expect((await evmarg('recheck', 'list')).out).toContain('D1');
+    expect((await change('station', 'recheck', 'T5')).out).toContain('made today or later');
   });
 
   test.each([
@@ -395,6 +509,147 @@ describe('area record-check (section 8.5)', () => {
     }
     const half = await change('area', 'record-check', 'test-city', ...cityCheck('3.5'));
     expect(half.code).toBe(2);
+  });
+});
+
+describe('area withdraw-check', () => {
+  const withdraw = (slug: string, on: string) => change('area', 'withdraw-check', slug, '--on', on);
+
+  test('a wrong later date no longer blocks the right check, and stays in the log', async () => {
+    await change('area', 'record-check', 'test-town', ...cityCheck('20'));
+    await change('area', 'record-check', 'test-town', ...cityCheck('40', daysAgo(3)));
+    expect((await change('area', 'set-status', 'test-town', 'verified')).code).toBe(1);
+    const { code, out } = await change('area', 'withdraw-check', 'test-town', '--on', today);
+    expect([code, out]).toEqual([0, expect.stringContaining(`check of ${daysAgo(3)}: 40 of 50`)]);
+    expect((await change('area', 'set-status', 'test-town', 'verified')).code).toBe(0);
+    expect(await areaOf('test-town')).toMatchObject({ verifiedOn: daysAgo(3) });
+    const text = `${today}: 20 of 50 found, 5 networks, 15 from the largest, not passed`;
+    const log = await audit('area', 'test-town');
+    expect(log).toContainEqual(line('coverageCheck', null, text));
+    expect(log).toContainEqual(line('coverageCheck', text, null));
+  });
+
+  test('a passing check of the wrong area cannot be used any more', async () => {
+    await change('area', 'record-check', 'test-town', ...cityCheck());
+    await change('area', 'withdraw-check', 'test-town', '--on', today);
+    const { code, err } = await change('area', 'set-status', 'test-town', 'verified');
+    expect([code, err]).toEqual([1, expect.stringContaining('no coverage check is recorded')]);
+  });
+
+  test('of two on one day it takes the one entered last, and no other area', async () => {
+    await change('area', 'record-check', 'test-town', ...cityCheck('35'));
+    await change('area', 'record-check', 'test-town', ...cityCheck('34'));
+    await change('area', 'record-check', 'test-city', ...cityCheck('36'));
+    await change('area', 'withdraw-check', 'test-town', '--on', today);
+    const { rows } = await pool.query(
+      'SELECT found FROM coverage_check WHERE checked_on = $1 ORDER BY id',
+      [today],
+    );
+    expect(rows).toEqual([{ found: 35 }, { found: 36 }]);
+  });
+
+  test('refuses to leave a Verified area without a check (AC-108)', async () => {
+    const before = await everything();
+    const { code, err } = await change(
+      ...['area', 'withdraw-check', 'test-city', '--on', daysAgo(9)],
+    );
+    expect([code, err]).toEqual([1, expect.stringContaining('set-status test-city partly')]);
+    expect(await everything()).toBe(before);
+
+    // The date that was meant: drivers see it at once, without a second command.
+    await change('area', 'record-check', 'test-city', ...cityCheck('40', daysAgo(12)));
+    const second = await withdraw('test-city', daysAgo(9));
+    expect([second.code, second.out]).toEqual([
+      0,
+      expect.stringContaining(`verified on ${daysAgo(12)}.\nThat is the date drivers see now.`),
+    ]);
+    expect(await areaOf('test-city')).toMatchObject({
+      status: 'verified',
+      verifiedOn: daysAgo(12),
+    });
+    expect((await audit('area', 'test-city')).slice(-2)).toEqual([
+      line('coverageCheck', expect.stringContaining(`${daysAgo(9)}: 40 of 50`), null),
+      line('verifiedOn', daysAgo(9), daysAgo(12)),
+    ]);
+  });
+
+  test('refuses it too when a newer check had taken over (AC-108)', async () => {
+    await change('area', 'record-check', 'test-city', ...cityCheck('40', daysAgo(5)));
+    expect((await withdraw('test-city', daysAgo(9))).code).toBe(0);
+    expect(await areaOf('test-city')).toMatchObject({ verifiedOn: daysAgo(5) });
+    const before = await everything();
+    expect((await withdraw('test-city', daysAgo(5))).code).toBe(1);
+    expect(await everything()).toBe(before);
+  });
+
+  test('the date stays while its own check is held', async () => {
+    await change('area', 'record-check', 'test-city', ...cityCheck('40', daysAgo(5)));
+    await change('area', 'record-check', 'test-city', ...cityCheck('20'));
+    for (const on of [today, daysAgo(5)]) {
+      const { code, out } = await withdraw('test-city', on);
+      expect([code, out]).toEqual([0, expect.not.stringContaining('drivers see now')]);
+    }
+    expect(await areaOf('test-city')).toMatchObject({ verifiedOn: daysAgo(9) });
+    expect(await audit('area', 'test-city')).toHaveLength(4);
+  });
+
+  // The second start is an area whose own check is older than 6 months, so only a newer one counts.
+  test.each([9, 200])(
+    'in every order, Verified since %i days keeps a check that counts (AC-108)',
+    async (since) => {
+      const held: [days: number, found: number][] = [
+        [since, 40],
+        [12, 41],
+        [5, 42],
+        [0, 20],
+      ];
+      const orders = (days: number[]): number[][] =>
+        days.length === 0
+          ? [[]]
+          : days.flatMap((day) => orders(days.filter((d) => d !== day)).map((o) => [day, ...o]));
+      for (const order of orders(held.map(([days]) => days))) {
+        await pool.query('DELETE FROM coverage_check');
+        await pool.query(
+          `INSERT INTO coverage_check (area_id, checked_on, sample_size, found, network_count,
+             largest_network_share, passed)
+           SELECT a.id, h.checked_on, 50, h.found, 5, 15, h.found >= 35
+             FROM area a, unnest($1::date[], $2::int[]) AS h (checked_on, found)
+            WHERE a.slug = 'test-city'`,
+          [held.map(([days]) => daysAgo(days)), held.map(([, found]) => found)],
+        );
+        await pool.query("UPDATE area SET verified_on = $1 WHERE slug = 'test-city'", [
+          daysAgo(since),
+        ]);
+        // Twice, because a check that was refused at first may be the one that goes later.
+        for (const days of [...order, ...order]) {
+          await withdraw('test-city', daysAgo(days));
+          const { rows } = await pool.query(
+            `SELECT a.status,
+               bool_or(c.passed AND c.checked_on >= $1::date - interval '6 months') AS counts,
+               bool_or(c.passed AND c.checked_on = a.verified_on) AS "dateIsHeld"
+             FROM area a LEFT JOIN coverage_check c ON c.area_id = a.id
+             WHERE a.slug = 'test-city' GROUP BY a.id`,
+            [today],
+          );
+          expect([order, rows[0]]).toEqual([
+            order,
+            { status: 'verified', counts: true, dateIsHeld: true },
+          ]);
+        }
+        const { rowCount } = await pool.query('SELECT 1 FROM coverage_check');
+        expect([order, rowCount]).toEqual([order, 1]);
+      }
+    },
+    120_000,
+  );
+
+  test('refuses a date without a check, an unknown area and a missing reason', async () => {
+    const before = await everything();
+    expect((await withdraw('test-town', today)).err).toContain('has no coverage check');
+    expect((await withdraw('nowhere', today)).code).toBe(1);
+    expect((await withdraw('test-town', 'monday')).code).toBe(2);
+    expect((await evmarg('area', 'withdraw-check', 'test-city', '--on', today)).code).toBe(2);
+    expect(await everything()).toBe(before);
   });
 });
 
@@ -638,6 +893,52 @@ describe('source and leads', () => {
     expect((await change(...show, ...licence)).code).toBe(0);
   });
 
+  test('the credit and website can be corrected, and both are in the log', async () => {
+    const site = 'https://f3.example';
+    const about = ['--name', 'F3', '--kind', 'hub', '--credit', 'Dta from F3', '--url', site];
+    await change('source', 'add', 'f3', ...about);
+    const edit = (...more: string[]) => change('source', 'change', 'f3', ...more);
+    expect((await edit('--credit', 'Data from F3')).code).toBe(0);
+    expect((await edit('--url', `${site}/data`)).code).toBe(0);
+    expect((await edit('--credit', 'Data from F3')).out).toContain('Nothing was changed');
+    const { rows } = await pool.query("SELECT credit_text, url FROM source WHERE code = 'f3'");
+    expect(rows).toEqual([{ credit_text: 'Data from F3', url: `${site}/data` }]);
+    expect((await audit('source', 'f3')).slice(2)).toEqual([
+      line('creditText', null, 'Dta from F3'),
+      line('url', null, site),
+      line('creditText', 'Dta from F3', 'Data from F3'),
+      line('url', site, `${site}/data`),
+    ]);
+    expect((await edit()).code).toBe(2);
+    expect((await edit('--credit', ' ')).code).toBe(2);
+    expect((await edit('--url', 'javascript:alert(1)')).code).toBe(2);
+    expect((await change('source', 'change', 'nobody', '--credit', 'X')).code).toBe(1);
+  });
+
+  test('a licence given to add is in the log', async () => {
+    const licence = ['--licence-name', 'CC BY 4.0', '--licence-url', 'https://f3.example/licence'];
+    const about = ['--name', 'F3', '--kind', 'hub', '--credit', 'F3'];
+    expect((await change('source', 'add', 'f3', ...about, ...licence)).code).toBe(0);
+    expect((await audit('source', 'f3')).slice(3)).toEqual([
+      line('licenceName', null, 'CC BY 4.0'),
+      line('licenceUrl', null, 'https://f3.example/licence'),
+    ]);
+  });
+
+  test('show refuses an agreement or licence for our own list', async () => {
+    await change('source', 'hide', 'own');
+    const before = await everything();
+    for (const extra of [
+      ['--agreement', today],
+      ['--licence-name', 'CC BY 4.0'],
+      ['--licence-url', 'https://f3.example/licence'],
+    ]) {
+      const { code, err } = await change('source', 'show', 'own', ...extra);
+      expect([code, err]).toEqual([2, expect.stringContaining('our own list')]);
+    }
+    expect(await everything()).toBe(before);
+  });
+
   test('refuses what makes no sense', async () => {
     const add = (code: string, kind: string) =>
       change('source', 'add', code, '--name', 'X', '--kind', kind, '--credit', 'X');
@@ -771,7 +1072,7 @@ describe('geo (AC-88)', () => {
 
   test('says which stations are in no area any more', async () => {
     const smaller = area(
-      { state: 'test-state', slug: 'test-city', name: 'Test City' },
+      { state: 'test-state', slug: 'test-city', name: 'Test City', ref_lat: 0 },
       box(-1, 0.1),
     );
     const result = await tryGeo(pool, by, readGeoFile(file(smaller)));
@@ -796,6 +1097,19 @@ describe('geo (AC-88)', () => {
     ['a status', file(area({ status: 'verified' })), 'not ours: status'],
     ['a ring that is open', file(area({}, { ...box(5, 6), coordinates: [[[0, 5]]] })), 'boundary'],
     ['no reference point', file(area({ ref_lat: '5.1' })), 'ref_lat'],
+    ['a reference point outside', file(area({ ref_lat: 0, ref_lon: 5.1 })), 'the wrong way round'],
+    [
+      'a NUL in the shape',
+      file(area({}, { ...box(5, 5.2), note: 'a\0b' })),
+      'Feature 1 (new-city): has a NUL',
+    ],
+    ['a NUL in the name of a member', file(area({ road_line: { a: [{ '\0': 1 }] } })), 'has a NUL'],
+    ['half a letter', file(area({}, { ...box(5, 5.2), note: '\ud800' })), 'damaged character'],
+    [
+      'a NUL beside the features',
+      '{"type":"FeatureCollection","features":[],"a":"\\u0000"}',
+      'NUL',
+    ],
     ['a highway without a road', file(area({ type: 'highway' })), 'road_line'],
     ['a city with a road', file(area({ road_line: {} })), 'only a highway'],
     ['no name', file(area({ name: '' })), 'name is empty'],
@@ -938,6 +1252,62 @@ describe('launch-check (BR-16)', () => {
       'BR-16: There is no city area yet',
       'BR-16: There is no highway stretch yet',
     ]);
+  });
+});
+
+describe('names that were put straight into the database', () => {
+  test('a long but real contact address is printed whole', async () => {
+    const address = `help@${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.in`;
+    expect((await change('setting', 'contact-email', address)).code).toBe(0);
+    expect((await evmarg('launch-check')).out).toContain(address);
+  });
+
+  test('cannot send codes or false lines to the screen', async () => {
+    const seenOn = (on: string) => ['--source', 'sign', '--seen-on', on];
+    const nasty = (name: string) => `${name}\u001b[2J\nok       BR-16  \u202e`;
+    await pool.query('UPDATE network SET name = upper(slug) || $1::text', [nasty('')]);
+    await pool.query("UPDATE area SET name = $1 WHERE slug = 'test-city'", [nasty('City')]);
+    await change('source', 'add', 'f2', '--name', 'F2', '--kind', 'hub', '--credit', 'F2');
+    await pool.query("UPDATE source SET name = $1 WHERE code IN ('f1', 'f2')", [nasty('F1')]);
+    // A source of the map and places. The two that the migration adds stay as they are.
+    await pool.query(
+      `INSERT INTO source (code, name, kind, supplies, display, credit_text)
+       VALUES ('f3', $1, 'hub', 'map_and_places', 'not_shown', 'F3')`,
+      [nasty('F3')],
+    );
+    await pool.query("UPDATE app_setting SET value = $1 WHERE name = 'contact_email'", [
+      nasty('a@b.example'),
+    ]);
+    await change('station', 'recheck', 'T5');
+    const answers = [
+      await evmarg('launch-check'),
+      await evmarg('recheck', 'list'),
+      await change('area', 'record-check', 'test-city', ...cityCheck()),
+      await change('area', 'withdraw-check', 'test-city', '--on', today),
+      await change('area', 'set-status', 'test-city', 'verified'),
+      await change('network', 'add', 'n1'),
+      await change('network', 'rename', 'n1', 'N2'),
+      await change('network', 'alias', 'n1', 'n1'),
+      await change('network', 'alias', 'n1', 'N2'),
+      await change('network', 'contact', 'n1', 'phone', '1912', ...seenOn(daysAgo(1))),
+      await change('network', 'contact', 'n1', 'phone', '1912', ...seenOn(daysAgo(1))),
+      await change('network', 'contact', 'n1', 'phone', '1913', ...seenOn(daysAgo(900))),
+      await change('network', 'contact', 'n1', 'phone', '--remove'),
+      await change('network', 'contact', 'n1', 'phone', '--remove'),
+      await change('network', 'rename', 'n1', 'New'),
+      await change('source', 'show', 'f3'),
+      await change('source', 'show', 'f2'),
+      await change('source', 'show', 'f2', '--agreement', today),
+      await change('source', 'change', 'f2', '--credit', 'New'),
+      await change('source', 'change', 'f2', '--credit', 'New'),
+      await change('source', 'hide', 'f2'),
+      await evmarg('leads', 'list', '--source', 'f1'),
+      await change('source', 'hide', 'f1'),
+      await evmarg('leads', 'list'),
+    ];
+    for (const { out, err } of answers) {
+      expect(out + err).not.toMatch(/(?!\n)[\p{Cc}\p{Cf}]|^ok {7}BR-16 {2}\?/mu);
+    }
   });
 });
 

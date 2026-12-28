@@ -13,6 +13,7 @@ import {
   reads,
   runChange,
   runRead,
+  shownName,
   slug,
   stationId,
   within5Minutes,
@@ -25,6 +26,7 @@ interface Held {
   hiddenReason: string | null;
   recheckOn: string | null;
   recheckReason: string | null;
+  confirmedOn: string | null;
   ownList: boolean;
   removed: boolean;
   /** Drivers see it now. */
@@ -37,6 +39,7 @@ async function findStation(client: PoolClient, id: string): Promise<Held> {
   const { rows } = await client.query<Held>(
     `SELECT s.id, s.hidden_reason AS "hiddenReason", s.recheck_requested_on AS "recheckOn",
        s.recheck_reason AS "recheckReason", src.kind = 'own' AS "ownList",
+       r.confirmed_on AS "confirmedOn",
        r.status = 'removed' AS removed,
        EXISTS (SELECT 1 FROM visible_station($2::date) v WHERE v.station_id = s.id) AS visible,
        array_remove(ARRAY[
@@ -126,7 +129,18 @@ async function requestRecheck(client: PoolClient, by: By, id: string) {
     id,
     changed.filter(({ oldValue, newValue }) => oldValue !== newValue),
   );
-  return { station: id, requestedOn };
+  return { station: id, requestedOn, lastCheckedOn: held.confirmedOn };
+}
+
+/** An import takes it off the list only when the date of the check changes (records.ts). */
+function requestLines(result: Awaited<ReturnType<typeof requestRecheck>>): string[] {
+  const { station, requestedOn, lastCheckedOn } = result;
+  return [
+    lastCheckedOn === requestedOn
+      ? `${station} is on the recheck list. We already hold a check made today, so it stays there ` +
+        'until a new check with a later date is imported.'
+      : `${station} is on the recheck list until a check made today or later is imported.`,
+  ];
 }
 
 interface Entry extends Change {
@@ -226,7 +240,7 @@ export function addStationCommand(program: Command): void {
         { command: 'station recheck', entity: 'station', entityId: id },
         options,
         (client, by) => requestRecheck(client, by, id),
-        () => [`${id} is on the recheck list until a check made today or later is imported.`],
+        requestLines,
       ),
     );
   reads(command.command('history').description('Every change and check: who, when, what and why'))
@@ -267,7 +281,7 @@ function recheckLines(stations: RecheckDue[]): string[] {
         '',
         `${id}: ${printable(name!, 150)}`,
         `  ${printable(address ?? 'no address', 300)}`,
-        `  ${area}, ${printable(network!)}. Last check ${checked}`,
+        `  ${shownName(area!)}, ${shownName(network!)}. Last check ${checked}`,
       ];
       if (due.requestedOn !== null) {
         lines.push(`  Reported ${due.requestedOn}: ${printable(due.requestReason!, 500)}`);

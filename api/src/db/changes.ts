@@ -49,6 +49,24 @@ export async function writeAudit(
   );
 }
 
+/**
+ * Whether this person may still change data from this account. The first check of a command is made
+ * before it reads its file and waits for its turn, so make this one first inside inTransaction: by then
+ * every earlier change is saved, also one that took away the right.
+ */
+export async function isStillMaintainer(
+  client: PoolClient,
+  staffId: number,
+  account: string | null,
+): Promise<boolean> {
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM staff
+     WHERE id = $1 AND os_user = $2 AND is_maintainer AND disabled_at IS NULL`,
+    [staffId, account],
+  );
+  return rowCount === 1;
+}
+
 export interface Reassigned {
   moved: { station: string; from: string; to: string }[];
   /** Every station that is in no area. Drivers do not see them (BR-5): tell the maintainer. */

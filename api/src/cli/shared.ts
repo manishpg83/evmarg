@@ -1,11 +1,17 @@
 // What the commands in this folder share: options, checks of typed text, and how a command runs.
 import { InvalidArgumentError, Option, type Command } from 'commander';
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { CommandError } from '../command.ts';
-import type { By, Entity, Reassigned } from '../db/changes.ts';
+import { isStillMaintainer, type By, type Entity, type Reassigned } from '../db/changes.ts';
 import { inTransaction } from '../db/pool.ts';
 import { dateInIndia, isDate } from '../domain/dates.ts';
-import { checkReason, requireMaintainer, withDatabase } from '../import/maintainer.ts';
+import {
+  checkReason,
+  requireMaintainer,
+  signedInAccount,
+  withDatabase,
+  type Attempt,
+} from '../import/maintainer.ts';
 import { BadInput, printable, textProblem, tidy } from '../import/text.ts';
 
 export interface ReadOptions {
@@ -78,6 +84,9 @@ export function checkWebAddress(text: string): string {
 }
 export const webAddress = parser(checkWebAddress);
 
+/** A name from the database on a maintainer's screen. */
+export const shownName = (name: string): string => printable(name, 150);
+
 /** Every changing command has --reason, and every command has --json (architecture, section 6). */
 export const changes = (command: Command): Command =>
   command
@@ -137,6 +146,34 @@ export interface Change {
   entityId: string;
 }
 
+class LostRight extends Error {}
+
+/**
+ * inTransaction for a person that requireMaintainer let in. Somebody who lost the right since then,
+ * while the command read its file or waited for its turn, is refused too.
+ */
+export async function inMaintainerTransaction<T>(
+  pool: Pool,
+  attempt: Attempt,
+  staffId: number,
+  work: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  try {
+    return await inTransaction(pool, async (client) => {
+      if (!(await isStillMaintainer(client, staffId, signedInAccount()))) throw new LostRight();
+      return work(client);
+    });
+  } catch (error) {
+    if (!(error instanceof LostRight)) throw error;
+    // This refuses again, and writes it to the logs.
+    await requireMaintainer(pool, attempt);
+    throw new CommandError(
+      'notAllowed',
+      'Your right as a maintainer changed while the command waited. Nothing was changed.',
+    );
+  }
+}
+
 /**
  * Runs a changing command: all of it is saved, or nothing. The result is printed. A command that reads
  * a file does that in "prepare": after the person is known, and before others have to wait for it.
@@ -150,9 +187,12 @@ export async function runChange<T>(
 ): Promise<void> {
   const { reason: why, json } = options;
   const result = await withDatabase(async (pool) => {
-    const staffId = await requireMaintainer(pool, { command, changes: { ...target, reason: why } });
+    const attempt: Attempt = { command, changes: { ...target, reason: why } };
+    const staffId = await requireMaintainer(pool, attempt);
     await prepare?.();
-    return inTransaction(pool, (client) => work(client, { staffId, reason: why }));
+    return inMaintainerTransaction(pool, attempt, staffId, (client) =>
+      work(client, { staffId, reason: why }),
+    );
   });
   await show(json ? asJson(result) : asLines(lines(result)), true);
 }

@@ -14,12 +14,13 @@ import {
   type StateInput,
 } from '../db/changes.ts';
 import { inTransaction } from '../db/pool.ts';
-import { boundaryProblem, type Boundary } from '../domain/areas.ts';
+import { boundaryProblem, contains, type Boundary } from '../domain/areas.ts';
 import { requireMaintainer, withDatabase } from '../import/maintainer.ts';
 import { BadInput, printable, textProblem, tidy } from '../import/text.ts';
 import { readText, refuseFile } from './input.ts';
 import {
   changes,
+  inMaintainerTransaction,
   reads,
   reassignedLines,
   runChange,
@@ -48,6 +49,17 @@ const isSlug = (value: unknown): value is string =>
 const isWithin = (value: unknown, limit: number): value is number =>
   typeof value === 'number' && Math.abs(value) <= limit;
 
+/** Text that PostgreSQL cannot hold in JSON: a NUL character, or half of a pair that makes one letter. */
+function holdsBrokenText(value: unknown): boolean {
+  if (typeof value === 'string') return value.includes('\0') || !value.isWellFormed();
+  if (Array.isArray(value)) return value.some(holdsBrokenText);
+  return (
+    isObject(value) &&
+    Object.entries(value).some(([key, held]) => holdsBrokenText(key) || holdsBrokenText(held))
+  );
+}
+const brokenText = 'has a NUL or a damaged character, which cannot be saved';
+
 function lineProblem(line: unknown): string | null {
   const { type, coordinates } = isObject(line) ? line : {};
   if (type !== 'LineString' && type !== 'MultiLineString') {
@@ -74,12 +86,14 @@ export function readGeoFile(text: string): GeoFile {
   if (!isObject(file) || file.type !== 'FeatureCollection' || !Array.isArray(file.features)) {
     throw new BadInput('The file must be a GeoJSON FeatureCollection.');
   }
+  const { features, ...others } = file;
+  if (holdsBrokenText(others)) throw new BadInput(`The file ${brokenText}.`);
   if (file.features.length === 0) throw new BadInput('The file holds no states or areas.');
 
   const problems: string[] = [];
   const result: GeoFile = { states: [], areas: [] };
   const seen = new Set<string>();
-  for (const [index, feature] of (file.features as unknown[]).entries()) {
+  for (const [index, feature] of (features as unknown[]).entries()) {
     const given = isObject(feature) && isObject(feature.properties) ? feature.properties : {};
     const { kind, slug, name } = given;
     const label = `Feature ${index + 1}${isSlug(slug) ? ` (${slug})` : ''}`;
@@ -93,6 +107,10 @@ export function readGeoFile(text: string): GeoFile {
       }
     };
 
+    if (holdsBrokenText(feature)) {
+      bad(brokenText);
+      continue;
+    }
     if (kind !== 'state' && kind !== 'area') {
       bad('kind must be "state" or "area"');
       continue;
@@ -124,6 +142,11 @@ export function readGeoFile(text: string): GeoFile {
     checkName('ref_name', ref_name);
     if (!isWithin(ref_lat, 90) || !isWithin(ref_lon, 180)) {
       bad('ref_lat and ref_lon must be numbers in degrees');
+    } else if (!shape && !contains(common.boundary, { lat: ref_lat, lon: ref_lon })) {
+      // BR-19: the centre of a city, or the end of a highway where it starts.
+      bad(
+        'the reference point is outside its boundary. Are ref_lat and ref_lon the wrong way round',
+      );
     }
     if (type !== 'city' && type !== 'highway') bad('type must be "city" or "highway"');
     else if (type === 'city' && road_line !== null) bad('only a highway has a road_line');
@@ -173,10 +196,16 @@ export async function saveGeo(client: PoolClient, by: By, file: GeoFile): Promis
 class Undo extends Error {}
 
 /** Does everything that "apply" does, and then undoes it. So its answer cannot differ. */
-export async function tryGeo(pool: Pool, by: By, file: GeoFile): Promise<GeoResult> {
+export async function tryGeo(
+  pool: Pool,
+  by: By,
+  file: GeoFile,
+  transaction: (work: (client: PoolClient) => Promise<void>) => Promise<void> = (work) =>
+    inTransaction(pool, work),
+): Promise<GeoResult> {
   let result: GeoResult | undefined;
   try {
-    await inTransaction(pool, async (client) => {
+    await transaction(async (client) => {
       result = { ...(await saveGeo(client, by, file)), applied: false };
       throw new Undo();
     });
@@ -211,8 +240,12 @@ export function addGeoCommand(program: Command): void {
     command.command('check').description('Trial run: says what would change, and changes nothing'),
   ).action(async ({ json }: ReadOptions) => {
     const result = await withDatabase(async (pool) => {
-      const staffId = await requireMaintainer(pool, { command: 'geo check', changes: null });
-      return tryGeo(pool, { staffId, reason: 'Trial run' }, readGeoFile(await readText(example)));
+      const attempt = { command: 'geo check', changes: null };
+      const staffId = await requireMaintainer(pool, attempt);
+      const file = readGeoFile(await readText(example));
+      return tryGeo(pool, { staffId, reason: 'Trial run' }, file, (work) =>
+        inMaintainerTransaction(pool, attempt, staffId, work),
+      );
     });
     await show(json ? `${JSON.stringify(result)}\n` : `${geoLines(result).join('\n')}\n`, false);
   });

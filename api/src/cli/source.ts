@@ -12,6 +12,7 @@ import {
   reads,
   runChange,
   runRead,
+  shownName,
   slug as sourceCode,
   webAddress,
   within5Minutes,
@@ -29,12 +30,15 @@ interface Source {
   agreementOn: string | null;
   licenceName: string | null;
   licenceUrl: string | null;
+  creditText: string;
+  url: string | null;
 }
 
 async function findSource(client: PoolClient, code: string): Promise<Source | null> {
   const { rows } = await client.query<Source>(
     `SELECT id, name, kind, supplies, display, agreement_on AS "agreementOn",
-       licence_name AS "licenceName", licence_url AS "licenceUrl"
+       licence_name AS "licenceName", licence_url AS "licenceUrl",
+       credit_text AS "creditText", url
      FROM source WHERE code = $1`,
     [code],
   );
@@ -65,8 +69,48 @@ async function addSource(client: PoolClient, by: By, code: string, options: AddO
   await writeAudit(client, by, 'source', code, [
     { field: 'added', oldValue: null, newValue: name },
     { field: 'display', oldValue: null, newValue: 'not_shown' },
+    { field: 'creditText', oldValue: null, newValue: credit },
+    ...Object.entries({ url, licenceName, licenceUrl })
+      .filter(([, newValue]) => newValue !== null)
+      .map(([field, newValue]) => ({ field, oldValue: null, newValue })),
   ]);
   return { source: code, name, display: 'not_shown' };
+}
+
+interface CorrectOptions extends ChangeOptions {
+  credit?: string;
+  url?: string;
+}
+
+async function correctSource(client: PoolClient, by: By, code: string, options: CorrectOptions) {
+  if (options.credit === undefined && options.url === undefined) {
+    throw new BadInput('Say what to change: --credit, --url or both.');
+  }
+  const held = await findSource(client, code);
+  if (!held) throw new DataProblem(`There is no source "${code}".`);
+  const next = { creditText: options.credit ?? held.creditText, url: options.url ?? held.url };
+  const changed: Change[] = (['creditText', 'url'] as const)
+    .map((field) => ({ field, oldValue: held[field], newValue: next[field] }))
+    .filter(({ oldValue, newValue }) => oldValue !== newValue);
+  if (changed.length > 0) {
+    await client.query('UPDATE source SET credit_text = $2, url = $3 WHERE id = $1', [
+      held.id,
+      next.creditText,
+      next.url,
+    ]);
+    await writeAudit(client, by, 'source', code, changed);
+  }
+  return { source: code, name: held.name, ...next, changed: changed.length > 0 };
+}
+
+function correctedLines(result: Awaited<ReturnType<typeof correctSource>>): string[] {
+  const name = shownName(result.name);
+  if (!result.changed) return [`${name} already had these details. Nothing was changed.`];
+  return [
+    `${name} is corrected. ${within5Minutes}`,
+    `  credit: ${printable(result.creditText, 300)}`,
+    `  website: ${result.url === null ? 'none' : printable(result.url, 300)}`,
+  ];
 }
 
 interface ShowOptions extends ChangeOptions {
@@ -85,9 +129,18 @@ async function setDisplay(
   const held = await findSource(client, code);
   if (!held) throw new DataProblem(`There is no source "${code}".`);
   if (held.supplies !== 'stations') {
-    throw new DataProblem(`${held.name} supplies the map and places. It has no stations to show.`);
+    throw new DataProblem(
+      `${shownName(held.name)} supplies the map and places. It has no stations to show.`,
+    );
   }
   const outside = held.kind !== 'own';
+  const { agreement, licenceName, licenceUrl } = options;
+  if (!outside && [agreement, licenceName, licenceUrl].some((given) => given !== undefined)) {
+    throw new BadInput(
+      'This is our own list, which has no agreement and no licence. Leave out --agreement, ' +
+        '--licence-name and --licence-url.',
+    );
+  }
   const next = {
     display,
     agreementOn: held.agreementOn,
@@ -97,7 +150,7 @@ async function setDisplay(
   if (display === 'shown' && outside) {
     if (options.agreement === undefined) {
       throw new DataProblem(
-        `${held.name} is not shown without the client's written agreement (AC-112). Add ` +
+        `${shownName(held.name)} is not shown without the client's written agreement (AC-112). Add ` +
           '--agreement with its date.',
       );
     }
@@ -106,7 +159,7 @@ async function setDisplay(
     next.licenceUrl = options.licenceUrl ?? held.licenceUrl;
     if (next.licenceName === null || next.licenceUrl === null) {
       throw new DataProblem(
-        `Drivers must see the licence of ${held.name}. Add --licence-name and --licence-url.`,
+        `Drivers must see the licence of ${shownName(held.name)}. Add --licence-name and --licence-url.`,
       );
     }
   }
@@ -128,7 +181,8 @@ async function setDisplay(
 }
 
 function displayLines(result: Awaited<ReturnType<typeof setDisplay>>): string[] {
-  const { name, display, outside, stations, changed } = result;
+  const { display, outside, stations, changed } = result;
+  const name = shownName(result.name);
   const setting = display === 'shown' ? 'Shown' : 'Not shown';
   if (!changed) return [`${name} was already ${setting}. Nothing was changed.`];
   const lines = [`${name} is now ${setting}. It has ${stations} stations. ${within5Minutes}`];
@@ -166,7 +220,9 @@ async function listLeads(client: PoolClient, code: string | null): Promise<Lead[
     const source = await findSource(client, code);
     if (!source) throw new DataProblem(`There is no source "${code}".`);
     if (source.kind === 'own' || source.display === 'shown') {
-      throw new DataProblem(`${source.name} is not an outside source that is Not shown.`);
+      throw new DataProblem(
+        `${shownName(source.name)} is not an outside source that is Not shown.`,
+      );
     }
   }
   const { rows } = await client.query<Lead>(
@@ -222,7 +278,7 @@ function leadLines(leads: Lead[]): string[] {
       '',
       `${lead.station}: ${printable(lead.name, 150)} (${lead.source} ${printable(lead.sourceId)})`,
       `  ${printable(lead.address ?? 'no address', 300)}`,
-      `  ${lead.area}, ${printable(lead.network ?? 'Network not known')}, ${lead.lat}, ${lead.lon}`,
+      `  ${shownName(lead.area)}, ${shownName(lead.network ?? 'Network not known')}, ${lead.lat}, ${lead.lon}`,
     ]),
   ];
 }
@@ -246,6 +302,18 @@ export function addSourceCommand(program: Command): void {
         options,
         (client, by) => addSource(client, by, code, options),
         ({ name }) => [`Added ${name}. It is Not shown, so its records are leads only.`],
+      ),
+    );
+  changes(command.command('change').description('Correct the credit or the website of a source'))
+    .argument('<code>', 'the code of the source', sourceCode)
+    .option('--credit <text>', 'the credit that its licence asks for', text)
+    .option('--url <address>', 'its website', webAddress)
+    .action((code: string, options: CorrectOptions) =>
+      runChange(
+        { command: 'source change', entity: 'source', entityId: code },
+        options,
+        (client, by) => correctSource(client, by, code, options),
+        correctedLines,
       ),
     );
   const setCommand = (name: 'show' | 'hide', description: string): Command =>
