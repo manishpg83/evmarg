@@ -211,37 +211,42 @@ function checkLines(result: Awaited<ReturnType<typeof recordCheck>>): string[] {
   return lines;
 }
 
-/** Whether a passed check of this day is held that is not older than 6 months. */
-async function hasPassOn(
+/** What an area has left: a passed check of the day that drivers see, and any that still counts. */
+async function passesHeld(
   client: PoolClient,
-  areaId: number,
-  on: string | null,
+  { id, verifiedOn }: AreaFound,
   today: string,
-): Promise<boolean> {
-  const { rows } = await client.query<{ any: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM coverage_check WHERE area_id = $1 AND checked_on = $2 AND passed
-       AND checked_on >= $3::date - interval '6 months') AS any`,
-    [areaId, on, today],
+): Promise<{ ofShownDate: boolean; current: boolean }> {
+  const { rows } = await client.query<{ ofShownDate: boolean; current: boolean }>(
+    `SELECT coalesce(bool_or(checked_on = $2), false) AS "ofShownDate",
+       coalesce(bool_or(checked_on >= $3::date - interval '6 months'), false) AS current
+     FROM coverage_check WHERE area_id = $1 AND passed`,
+    [id, verifiedOn, today],
   );
-  return rows[0]!.any;
+  return rows[0]!;
 }
 
 /**
  * Takes back a check that was entered with a wrong date, a wrong number or for the wrong area. All of
  * it stays in the audit log, which no command can change. Two of the same day: the one entered last.
  *
- * A Verified area keeps a check that it can stand on: the one with the date that drivers see, or else
- * the newest, which then gives the date.
+ * Drivers must not go on seeing Verified with nothing behind it (AC-108, BR-21), so for a Verified area:
+ * - The last passed check of the date that drivers see goes only when the newest check left can take
+ *   its place. That one then gives the date. Nothing else moves the date: "set-status" does that,
+ *   because it also judges the other conditions.
+ * - The last passed check that is not older than 6 months stays, also when the date is of an older one.
+ * - All others may go, because the area does not stand on them.
  */
 async function withdrawCheck(client: PoolClient, by: By, slug: string, on: string) {
   const area = await findArea(client, slug);
   const today = dateInIndia();
-  const { rows } = await client.query<Omit<Sample, 'on'> & { passed: boolean }>(
+  const { rows } = await client.query<Omit<Sample, 'on'> & { passed: boolean; current: boolean }>(
     `DELETE FROM coverage_check WHERE id = (
        SELECT max(id) FROM coverage_check WHERE area_id = $1 AND checked_on = $2)
      RETURNING sample_size AS sample, found, network_count AS networks,
-       largest_network_share AS largest, passed`,
-    [area.id, on],
+       largest_network_share AS largest, passed,
+       checked_on >= $3::date - interval '6 months' AS current`,
+    [area.id, on, today],
   );
   const newest = await latestCheck(client, area.id, today);
   if (!rows[0]) {
@@ -249,19 +254,34 @@ async function withdrawCheck(client: PoolClient, by: By, slug: string, on: strin
       `${area.name} has no coverage check of ${on}. The newest: ${checkText(newest)}.`,
     );
   }
-  const { passed, ...numbers } = rows[0];
+  const { passed, current, ...numbers } = rows[0];
   const input = { on, ...numbers };
   const usable = newest !== null && newest.passed && newest.current;
   const { name, status } = area;
-  const standing =
-    status === 'verified' && (await hasPassOn(client, area.id, area.verifiedOn, today));
-  // Drivers must not go on seeing Verified with nothing behind it (AC-108). To take back a check that
-  // did not pass is always allowed, because no area stands on it.
-  if (status === 'verified' && passed && !standing && !usable) {
+  const left = await passesHeld(client, area, today);
+  const refuse = (reason: string): never => {
     throw new DataProblem(
-      `${name} is Verified because of this check, and no other check can take its place. ` +
-        'Nothing was changed. Record the right check first, or use: ' +
-        `evmarg area set-status ${slug} partly-covered`,
+      [
+        `${reason} Nothing was changed.`,
+        'If its date or area is wrong, record the right check first, with its own date. It must pass, ' +
+          'be the newest and not be older than 6 months.',
+        'If only its numbers are wrong, that does not help: of two checks of one day, the one entered ' +
+          'last is withdrawn. For that, or without another check, start with: ' +
+          `evmarg area set-status ${slug} partly-covered`,
+        'After that, withdraw this check, record the right one, and set the area to verified again.',
+      ].join('\n  '),
+    );
+  };
+  const replaced = status === 'verified' && passed && !left.ofShownDate;
+  if (replaced && !usable) {
+    refuse(
+      `Drivers see ${name} as Verified with the date of this check, and what is left cannot take ` +
+        `its place: ${checkText(newest)}.`,
+    );
+  }
+  if (status === 'verified' && passed && current && !left.current) {
+    refuse(
+      `${name} is Verified, and this is its last passed check that is not older than 6 months.`,
     );
   }
   await writeAudit(client, by, 'area', slug, [
@@ -269,21 +289,22 @@ async function withdrawCheck(client: PoolClient, by: By, slug: string, on: strin
   ]);
   let { verifiedOn } = area;
   let reassigned: Reassigned = { moved: [], outside: [], returned: [] };
-  if (status === 'verified' && !standing && usable) {
-    // Drivers must not go on seeing the date of a check that is gone (BR-21).
-    verifiedOn = newest.checkedOn;
+  let unmet: Condition[] = [];
+  if (replaced) {
+    verifiedOn = newest!.checkedOn;
     reassigned = await setAreaStatus(client, by, slug, status, verifiedOn);
+    // The area was Verified already, so these do not stop the withdrawal, but the maintainer must know.
+    unmet = (await verifiedConditions(client, area, today)).filter(({ met }) => !met);
   }
-  const dateMoved = verifiedOn !== area.verifiedOn;
   const withdrawn = { ...input, passed };
   return {
-    ...{ area: slug, name, status, verifiedOn, dateMoved, withdrawn, newest, usable },
-    ...reassigned,
+    ...{ area: slug, name, status, verifiedOn, dateMoved: replaced, withdrawn, newest, usable },
+    ...{ unmet, ...reassigned },
   };
 }
 
 function withdrawnLines(result: Awaited<ReturnType<typeof withdrawCheck>>): string[] {
-  const { area, name, status, verifiedOn, dateMoved, withdrawn, newest, usable } = result;
+  const { area, name, status, verifiedOn, dateMoved, withdrawn, newest, usable, unmet } = result;
   const { on, found, sample } = withdrawn;
   const lines = [
     `${name}: the coverage check of ${on} (${found} of ${sample} found) is withdrawn. It stays in the history.`,
@@ -291,8 +312,14 @@ function withdrawnLines(result: Awaited<ReturnType<typeof withdrawCheck>>): stri
     `The status is still ${statusName[status]}${verifiedOn === null ? '' : `, verified on ${verifiedOn}`}.`,
   ];
   if (dateMoved) lines.push(`That is the date drivers see now. ${within5Minutes}`);
+  if (unmet.length > 0) {
+    lines.push('What a Verified area needs, but this one does not have now:');
+    lines.push(...unmet.map(({ id, detail }) => `  ${id}: ${detail}`));
+  }
   if (status === 'verified' && !usable) {
     lines.push(`Change it within 7 days (BR-21): evmarg area set-status ${area} partly-covered`);
+  } else if (status === 'verified' && newest!.checkedOn !== verifiedOn) {
+    lines.push(`To use the date of the newest check: evmarg area set-status ${area} verified`);
   }
   return [...lines, ...reassignedLines(result)];
 }

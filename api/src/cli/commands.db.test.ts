@@ -593,6 +593,120 @@ describe('area withdraw-check', () => {
     expect(await audit('area', 'test-city')).toHaveLength(4);
   });
 
+  /** Test City, Verified since that day with only the check of that day. */
+  const verifiedSince = async (days: number) => {
+    await pool.query('UPDATE coverage_check SET checked_on = $1', [daysAgo(days)]);
+    await pool.query("UPDATE area SET verified_on = $1 WHERE slug = 'test-city'", [daysAgo(days)]);
+  };
+  const record = async (found: number, days: number) =>
+    expect(
+      (await change('area', 'record-check', 'test-city', ...cityCheck(`${found}`, daysAgo(days))))
+        .code,
+    ).toBe(0);
+  const checksHeld = async () =>
+    (
+      await pool.query<{ found: number }>(
+        `SELECT c.found FROM coverage_check c JOIN area a ON a.id = c.area_id
+         WHERE a.slug = 'test-city' ORDER BY c.checked_on, c.id`,
+      )
+    ).rows.map(({ found }) => found);
+
+  test('to take back a failed check gives a lapsed area no new date (SM-11)', async () => {
+    await verifiedSince(200);
+    await record(41, 5);
+    await record(20, 0);
+    const { code, out } = await withdraw('test-city', today);
+    expect([code, out]).toEqual([
+      0,
+      expect.stringContaining(
+        `still Verified, verified on ${daysAgo(200)}.\n` +
+          'To use the date of the newest check: evmarg area set-status test-city verified\n',
+      ),
+    ]);
+    expect(await areaOf('test-city')).toMatchObject({ verifiedOn: daysAgo(200) });
+    // That command judges the other conditions too.
+    const { err } = await change('area', 'set-status', 'test-city', 'verified');
+    expect(err).toContain('SM-11: Test City: 3 of 60');
+  });
+
+  test('says what is not met when another check gives the date', async () => {
+    await record(41, 5);
+    const { code, out } = await withdraw('test-city', daysAgo(9));
+    expect([code, out]).toEqual([0, expect.stringContaining('  SM-11: Test City: 3 of 60')]);
+    expect(out).not.toContain('SM-9');
+    expect(out).not.toContain('To use the date');
+    expect(await areaOf('test-city')).toMatchObject({ verifiedOn: daysAgo(5) });
+  });
+
+  test('a wrong number: the way that the refusal gives works', async () => {
+    const { err } = await withdraw('test-city', daysAgo(9));
+    expect(err).toContain('of two checks of one day, the one entered last is withdrawn');
+    // To record the right number first takes that one back, and the wrong one stays.
+    await record(36, 9);
+    expect((await withdraw('test-city', daysAgo(9))).out).toContain('(36 of 50 found)');
+    expect(await checksHeld()).toEqual([40]);
+
+    const [, slug, status] = /set-status (\S+) (\S+)$/m.exec(err)!;
+    expect((await change('area', 'set-status', slug!, status!)).code).toBe(0);
+    expect((await withdraw('test-city', daysAgo(9))).code).toBe(0);
+    await record(36, 9);
+    expect(await checksHeld()).toEqual([36]);
+    // Test City needs 60 stations for the last step, and the reference data has fewer (SM-11).
+    const { err: last } = await change('area', 'set-status', 'test-city', 'verified');
+    expect(last).toContain('SM-11');
+    expect(last).not.toContain('SM-9');
+  });
+
+  test('takes back a wrong old date from an area whose own check has expired', async () => {
+    await verifiedSince(200);
+    await record(41, 400);
+    const { code, out } = await withdraw('test-city', daysAgo(400));
+    expect([code, out]).toEqual([0, expect.stringContaining('Change it within 7 days (BR-21)')]);
+    expect(await checksHeld()).toEqual([40]);
+    expect(await areaOf('test-city')).toMatchObject({ verifiedOn: daysAgo(200) });
+  });
+
+  test('takes back a failed check from an area whose own check has expired', async () => {
+    await verifiedSince(200);
+    await record(20, 0);
+    expect((await withdraw('test-city', today)).code).toBe(0);
+    expect(await checksHeld()).toEqual([40]);
+    expect(await areaOf('test-city')).toMatchObject({ verifiedOn: daysAgo(200) });
+  });
+
+  test('an expired check that gives the shown date stays, and the reason is right', async () => {
+    await verifiedSince(200);
+    await record(41, 400);
+    const { code, err } = await withdraw('test-city', daysAgo(200));
+    expect([code, err]).toEqual([
+      1,
+      expect.stringMatching(/with the date of this check.*41 of 50 found.*older than 6 months\./),
+    ]);
+    expect(await checksHeld()).toEqual([41, 40]);
+  });
+
+  test('the last check that is not expired stays, and the reason is right', async () => {
+    await verifiedSince(200);
+    await record(41, 5);
+    const before = await everything();
+    const { code, err } = await withdraw('test-city', daysAgo(5));
+    expect([code, err]).toEqual([
+      1,
+      expect.stringContaining('its last passed check that is not older than 6 months'),
+    ]);
+    expect(err).not.toContain('with the date of this check');
+    expect(await everything()).toBe(before);
+  });
+
+  test('a failed check of the shown date does not stand in for the passed one', async () => {
+    await pool.query('DELETE FROM coverage_check');
+    await record(20, 9);
+    await record(40, 9);
+    const { code, err } = await withdraw('test-city', daysAgo(9));
+    expect([code, err]).toEqual([1, expect.stringContaining('20 of 50 found, not passed')]);
+    expect(await checksHeld()).toEqual([20, 40]);
+  });
+
   // The second start is an area whose own check is older than 6 months, so only a newer one counts.
   test.each([9, 200])(
     'in every order, Verified since %i days keeps a check that counts (AC-108)',
@@ -620,9 +734,26 @@ describe('area withdraw-check', () => {
         await pool.query("UPDATE area SET verified_on = $1 WHERE slug = 'test-city'", [
           daysAgo(since),
         ]);
+        let left = held;
+        let shown = since;
         // Twice, because a check that was refused at first may be the one that goes later.
         for (const days of [...order, ...order]) {
-          await withdraw('test-city', daysAgo(days));
+          // The rule in plain words: who may go, and which date drivers see after it.
+          const rest = left.filter(([day]) => day !== days);
+          const passes = rest.filter(([, found]) => found >= 35).map(([day]) => day);
+          const newest = Math.min(...rest.map(([day]) => day));
+          const takesOver = passes.includes(newest) && newest < 180;
+          const mayGo =
+            days === 0 ||
+            (days === shown ? takesOver : days > 180 || passes.some((day) => day < 180));
+          const isHeld = left.some(([day]) => day === days);
+          const { code } = await withdraw('test-city', daysAgo(days));
+          expect([order, days, code]).toEqual([order, days, isHeld && mayGo ? 0 : 1]);
+          if (code === 0) {
+            left = rest;
+            if (days === shown) shown = newest;
+          }
+          expect(await areaOf('test-city')).toMatchObject({ verifiedOn: daysAgo(shown) });
           const { rows } = await pool.query(
             `SELECT a.status,
                bool_or(c.passed AND c.checked_on >= $1::date - interval '6 months') AS counts,

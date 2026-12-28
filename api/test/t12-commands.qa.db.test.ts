@@ -1,4 +1,4 @@
-// QA tests of T12 and T36: the maintainer commands. They work with the rights of the server's own database
+// QA tests of T12, T36 and T40: the maintainer commands. They work with the rights of the server's own database
 // role, and look most at refusals. Written from the requirements, not from the program.
 import { Readable } from 'node:stream';
 import { userInfo } from 'node:os';
@@ -146,6 +146,32 @@ const numbers = (sample: number, found: number, networks: number, largest: numbe
   ...['--networks', `${networks}`, '--largest', `${largest}`],
 ];
 const seen = ['--source', 'sign', '--seen-on', today, '--evidence', 'folder 7'];
+
+/** Copies of T1, with the network, the age and the area given. */
+const addStations = (
+  count: number,
+  slug: string,
+  network: string | null,
+  days: number,
+  prefix: string,
+) =>
+  owner.query(
+    `WITH net AS (INSERT INTO network (slug, name) SELECT lower($4), $4 WHERE $4 IS NOT NULL
+       ON CONFLICT (slug) DO UPDATE SET name = excluded.name RETURNING id
+     ), added AS (
+       INSERT INTO station (public_id, area_id) SELECT $3 || n, a.id
+       FROM generate_series(1, $1::int) n, area a WHERE a.slug = $2 RETURNING id, public_id
+     ), record AS (
+       INSERT INTO station_record (station_id, source_id, source_ref, name, lat, lon, network_id,
+         status, access, confirmed_on)
+       SELECT d.id, s.id, d.public_id, 'Copy', a.ref_lat, 0, (SELECT id FROM net), 'operational',
+         'open', $5 FROM added d, source s, area a WHERE s.code = 'own' AND a.slug = $2
+       RETURNING id
+     ), plug AS (INSERT INTO connector (record_id, type_code) SELECT id, 'CCS2' FROM record)
+     INSERT INTO station_check (record_id, checked_on, method, collector_id, reviewer_id,
+       reviewed_on) SELECT id, $5, 'in_person', 2, 3, $5 FROM record`,
+    [count, slug, prefix, network, daysAgo(days)],
+  );
 
 /** Each changing command, and what it changes. */
 const changing: [name: string, args: string[], input?: string][] = [
@@ -906,6 +932,288 @@ describe('a coverage check that is taken back (T36, m2 of the T12 review)', () =
       ...['record 0', 'verify 0', 'verify 1', 'withdraw 0', 'withdraw 1'],
     ]);
   }, 300_000);
+
+  describe('what may go, and what the maintainer is told (T40)', () => {
+    /** An area that was Verified by one check, that many days ago. Commands cannot make it lapse. */
+    const lapsed = async (slug: string, on: string) => {
+      if (slug !== 'test-city') {
+        await record(slug, 40, daysAgo(9));
+        expect((await set(slug, 'verified')).code).toBe(0);
+      }
+      await owner.query(
+        `UPDATE coverage_check SET checked_on = $2
+         WHERE area_id = (SELECT id FROM area WHERE slug = $1)`,
+        [slug, on],
+      );
+      await owner.query('UPDATE area SET verified_on = $2 WHERE slug = $1', [slug, on]);
+    };
+    const checks = async (slug: string) =>
+      (
+        await owner.query<{ on: string; found: number }>(
+          `SELECT c.checked_on AS on, c.found FROM coverage_check c JOIN area a ON a.id = c.area_id
+           WHERE a.slug = $1 ORDER BY c.checked_on, c.id`,
+          [slug],
+        )
+      ).rows.map(({ on, found }) => `${on} ${found}`);
+    const asJson = async (slug: string, on: string) => {
+      const { code, out } = await change(['area', 'withdraw-check', slug, '--on', on, '--json']);
+      expect(code).toBe(0);
+      return JSON.parse(out);
+    };
+    const refused = async (slug: string, on: string) => {
+      const before = await everything();
+      const { code, out, err } = await withdraw(slug, on);
+      expect([code, out]).toEqual([1, '']);
+      expect(await everything()).toBe(before);
+      return err;
+    };
+    const expired = daysAgo(200);
+
+    test('D2: a wrong old date goes from an area whose own check has expired', async () => {
+      await lapsed('test-city', expired);
+      await record('test-city', 41, daysAgo(400));
+      const before = (await audit()).length;
+      const { code, out } = await withdraw('test-city', daysAgo(400));
+      expect([code, out]).toEqual([0, expect.stringContaining('set-status test-city partly-')]);
+      expect(await told('test-city')).toMatchObject({ on: expired, behind: true });
+      expect((await audit()).slice(before)).toMatchObject([
+        { field: 'coverageCheck', old: expect.stringContaining(daysAgo(400)), new: null },
+      ]);
+    });
+
+    test('n3: a failure that goes moves no date, and "set-status" then does (SM-9)', async () => {
+      await lapsed('test-town', expired);
+      await record('test-town', 41, daysAgo(5));
+      await record('test-town', 20, today);
+      const before = (await audit()).length;
+      const answer = await asJson('test-town', today);
+      expect(answer).toMatchObject({
+        ...{ status: 'verified', verifiedOn: expired, dateMoved: false, unmet: [], usable: true },
+        ...{ withdrawn: { on: today, found: 20, passed: false }, newest: { found: 41 } },
+      });
+      expect(await told('test-town')).toMatchObject({ on: expired, behind: true });
+      expect((await audit()).slice(before)).toMatchObject([{ field: 'coverageCheck', new: null }]);
+      expect((await set('test-town', 'verified')).code).toBe(0);
+      expect(await told('test-town')).toMatchObject({ on: daysAgo(5), behind: true, counts: true });
+    });
+
+    test('n3: a failure on the shown date itself moves no date, with a newer pass held', async () => {
+      await record('test-city', 41, daysAgo(5));
+      await record('test-city', 20, daysAgo(9));
+      expect(await asJson('test-city', daysAgo(9))).toMatchObject({ dateMoved: false, unmet: [] });
+      expect(await told('test-city')).toMatchObject({ on: daysAgo(9), behind: true });
+    });
+
+    test('"unmet" has what the first city lacks (SM-11), and is empty with 60 stations', async () => {
+      await record('test-city', 41, daysAgo(5));
+      expect(await asJson('test-city', daysAgo(9))).toMatchObject({
+        ...{ verifiedOn: daysAgo(5), dateMoved: true },
+        unmet: [{ id: 'SM-11', met: false, detail: expect.stringContaining('3 of 60') }],
+      });
+      await addStations(57, 'test-city', 'N1', 1, 'QU');
+      await record('test-city', 42, daysAgo(3));
+      expect(await asJson('test-city', daysAgo(5))).toMatchObject({ dateMoved: true, unmet: [] });
+      expect(await told('test-city')).toMatchObject({ on: daysAgo(3), behind: true });
+    });
+
+    test('"unmet" of a highway has both numbers (SM-12), and of a second city nothing', async () => {
+      const pass = (days: number) =>
+        change(['area', 'record-check', 'test-highway', ...numbers(20, 14, 3, 8, daysAgo(days))]);
+      await pass(4);
+      await pass(2);
+      await owner.query(
+        "UPDATE area SET status = 'verified', verified_on = $1 WHERE slug = 'test-highway'",
+        [daysAgo(4)],
+      );
+      const { unmet } = await asJson('test-highway', daysAgo(4));
+      expect(unmet).toMatchObject([
+        { id: 'SM-12', met: false, detail: expect.stringContaining('of 8 visible') },
+        { id: 'SM-12', met: false, detail: expect.stringContaining('of 3 networks') },
+      ]);
+      await record('test-town', 40, daysAgo(9));
+      await set('test-town', 'verified');
+      await record('test-town', 41, daysAgo(5));
+      expect(await asJson('test-town', daysAgo(9))).toMatchObject({ dateMoved: true, unmet: [] });
+    });
+
+    test.each(['test-town', 'test-city'])(
+      'n4: the steps of the refusal, from start to end, for a wrong number: %s',
+      async (slug) => {
+        if (slug === 'test-city') await addStations(57, slug, 'N1', 1, 'QU');
+        else {
+          await record(slug, 40, daysAgo(9));
+          expect((await set(slug, 'verified')).code).toBe(0);
+        }
+        const err = await refused(slug, daysAgo(9));
+        expect(err).toContain('Nothing was changed');
+        const command = /evmarg (area set-status \S+ \S+)$/m.exec(err)![1]!.split(' ');
+        const next = ['withdraw this check', 'record the right one', 'to verified again'].map(
+          (step) => err.indexOf(step),
+        );
+        expect(next[0]).toBeGreaterThan(err.indexOf('partly-covered'));
+        expect(next).toEqual([...next].sort((a, b) => a - b));
+
+        const before = (await audit()).length;
+        expect((await change(command)).code).toBe(0);
+        expect(await told(slug)).toMatchObject({ status: 'partly_covered', on: null });
+        expect((await withdraw(slug, daysAgo(9))).code).toBe(0);
+        expect((await record(slug, 36, daysAgo(9))).code).toBe(0);
+        expect((await set(slug, 'verified')).code).toBe(0);
+        expect(await told(slug)).toEqual({
+          ...{ status: 'verified', on: daysAgo(9), behind: true, counts: true },
+        });
+        expect(await checks(slug)).toEqual([`${daysAgo(9)} 36`]);
+        expect((await audit()).slice(before)).toMatchObject([
+          { field: 'status', old: 'verified', new: 'partly_covered' },
+          { field: 'verifiedOn', old: daysAgo(9), new: null },
+          { field: 'coverageCheck', old: expect.stringContaining('40 of 50'), new: null },
+          { field: 'coverageCheck', old: null, new: expect.stringContaining('36 of 50') },
+          { field: 'status', old: 'partly_covered', new: 'verified' },
+          { field: 'verifiedOn', old: null, new: daysAgo(9) },
+        ]);
+      },
+    );
+
+    test.each([3, 15])(
+      'n4: a wrong date, when the right one of %i days ago is recorded first',
+      async (right) => {
+        await refused('test-city', daysAgo(9));
+        expect((await record('test-city', 40, daysAgo(right))).code).toBe(0);
+        expect(await told('test-city')).toMatchObject({ on: daysAgo(9), behind: true });
+        expect((await withdraw('test-city', daysAgo(9))).code).toBe(0);
+        expect(await told('test-city')).toEqual({
+          ...{ status: 'verified', on: daysAgo(right), behind: true, counts: true },
+        });
+        expect(await checks('test-city')).toEqual([`${daysAgo(right)} 40`]);
+      },
+    );
+
+    test('n5: each refusal gives the reason that is true', async () => {
+      await lapsed('test-city', expired);
+      await record('test-city', 41, daysAgo(400));
+      const shownDate = await refused('test-city', expired);
+      expect(shownDate).toContain('with the date of this check');
+      expect(shownDate).toContain(`${daysAgo(400)}: 41 of 50 found, passed, but it is older than`);
+      expect(shownDate).not.toContain('its last passed check that is not older');
+      await record('test-city', 42, daysAgo(5));
+      // Accepted by the project manager: the wrong check stays until the area is Partly covered.
+      const lastCurrent = await refused('test-city', daysAgo(5));
+      expect(lastCurrent).toContain('its last passed check that is not older than 6 months');
+      expect(lastCurrent).not.toContain('with the date of this check');
+      expect(await told('test-city')).toMatchObject({ on: expired, behind: true });
+      expect((await set('test-city', 'partly-covered')).code).toBe(0);
+      expect((await withdraw('test-city', daysAgo(5))).code).toBe(0);
+      expect(await told('test-city')).toMatchObject({ status: 'partly_covered', on: null });
+    });
+
+    test('a check with nothing left at all is refused, and says so', async () => {
+      expect(await refused('test-city', daysAgo(9))).toContain('no coverage check is recorded');
+    });
+
+    test('exactly 6 months still takes over, one day more does not (BR-21)', async () => {
+      const { rows } = await owner.query<{ last: string; over: string }>(
+        `SELECT ($1::date - interval '6 months')::date AS last,
+           ($1::date - interval '6 months')::date - 1 AS over`,
+        [today],
+      );
+      const { last, over } = rows[0]!;
+      await record('test-city', 41, over);
+      await refused('test-city', daysAgo(9));
+      await record('test-city', 42, last);
+      expect((await withdraw('test-city', daysAgo(9))).code).toBe(0);
+      expect(await told('test-city')).toMatchObject({ on: last, behind: true, counts: true });
+      expect((await withdraw('test-city', over)).code).toBe(0);
+      await refused('test-city', last);
+    });
+
+    test('n6: a failure and a pass of the shown date, in both orders', async () => {
+      await set('test-city', 'partly-covered');
+      await withdraw('test-city', daysAgo(9));
+      await addStations(57, 'test-city', 'N1', 1, 'QU');
+      await record('test-city', 20, daysAgo(9));
+      await record('test-city', 40, daysAgo(9));
+      expect((await set('test-city', 'verified')).code).toBe(0);
+      expect(await refused('test-city', daysAgo(9))).toContain('20 of 50 found, not passed');
+      await record('test-city', 21, daysAgo(9));
+      expect((await withdraw('test-city', daysAgo(9))).code).toBe(0);
+      expect(await checks('test-city')).toEqual([`${daysAgo(9)} 20`, `${daysAgo(9)} 40`]);
+      expect(await told('test-city')).toMatchObject({ on: daysAgo(9), behind: true });
+    });
+
+    test('when the date cannot be written, the check is not gone either', async () => {
+      await record('test-city', 41, daysAgo(5));
+      await owner.query(`
+        CREATE FUNCTION qa_fail() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN RAISE EXCEPTION 'qa made this fail'; END $$;
+        CREATE TRIGGER qa_fail BEFORE UPDATE ON area
+          FOR EACH ROW WHEN (new.verified_on IS DISTINCT FROM old.verified_on)
+          EXECUTE FUNCTION qa_fail()`);
+      const before = await everything();
+      expect((await withdraw('test-city', daysAgo(9))).code).toBe(4);
+      expect(await everything()).toBe(before);
+      expect(await told('test-city')).toMatchObject({ on: daysAgo(9), behind: true });
+    });
+
+    test('every withdrawal gives the code and the date that the rule in words gives', async () => {
+      let seed = 40;
+      const pick = <T>(from: T[]): T => {
+        seed = (seed * 48271) % 2147483647;
+        return from[seed % from.length]!;
+      };
+      const days = [0, 2, 2, 9, 9, 170, 200, 200, 400];
+      const results = new Set<string>();
+      for (let round = 0; round < 8; round += 1) {
+        await resetReference(owner, today);
+        await owner.query("UPDATE staff SET os_user = $1 WHERE code = 'TEST-M1'", [account]);
+        let shown = round % 2 === 0 ? 9 : 200;
+        await lapsed('test-town', daysAgo(shown));
+        /** In the order of entry. */
+        let model = [{ day: shown, found: 40 }];
+        const steps: string[] = [];
+        for (let step = 0; step < 25; step += 1) {
+          const day = pick(days);
+          if (pick([true, false, false])) {
+            const found = pick([20, 34, 35, 40]);
+            expect((await record('test-town', found, daysAgo(day))).code).toBe(0);
+            model.push({ day, found });
+            steps.push(`record ${day} ${found}`);
+            continue;
+          }
+          const gone = model.findLast((check) => check.day === day);
+          const rest = model.filter((check) => check !== gone);
+          const passes = rest.filter(({ found }) => found >= 35);
+          const nearest = Math.min(...rest.map((check) => check.day));
+          const newest = rest.findLast((check) => check.day === nearest);
+          const moves = gone !== undefined && gone.found >= 35 && gone.day === shown &&
+            !passes.some((check) => check.day === shown); // prettier-ignore
+          let expected = gone ? 0 : 1;
+          if (moves && !(newest && newest.found >= 35 && newest.day < 180)) expected = 1;
+          if (gone && gone.found >= 35 && day < 180 && !passes.some((c) => c.day < 180)) {
+            expected = 1;
+          }
+          const before = await everything();
+          const { code } = await withdraw('test-town', daysAgo(day));
+          steps.push(`withdraw ${day}: ${code}`);
+          expect([steps, code]).toEqual([steps, expected]);
+          if (code === 0) {
+            model = rest;
+            if (moves) shown = nearest;
+          } else expect(await everything()).toBe(before);
+          results.add(`${code} ${moves ? 'shown' : 'other'}`);
+          expect([steps, await told('test-town')]).toMatchObject([
+            steps,
+            { status: 'verified', on: daysAgo(shown), behind: true },
+          ]);
+          const inOrder = model.map((check, index) => ({ ...check, index }));
+          inOrder.sort((a, b) => b.day - a.day || a.index - b.index);
+          expect(await checks('test-town')).toEqual(
+            inOrder.map((check) => `${daysAgo(check.day)} ${check.found}`),
+          );
+        }
+      }
+      expect([...results].sort()).toEqual(['0 other', '0 shown', '1 other', '1 shown']);
+    }, 300_000);
+  });
 });
 
 describe('an area changes its type (found with T36, not caused by it)', () => {
@@ -1189,26 +1497,6 @@ describe('launch check (BR-16)', () => {
   const find = async (id: string, words: string) =>
     (await conditions()).find((c) => c.id === id && c.detail.includes(words))!;
 
-  /** Copies of T1, with the network, the age and the area given. */
-  const add = (count: number, slug: string, network: string | null, days: number, prefix: string) =>
-    owner.query(
-      `WITH net AS (INSERT INTO network (slug, name) SELECT lower($4), $4 WHERE $4 IS NOT NULL
-         ON CONFLICT (slug) DO UPDATE SET name = excluded.name RETURNING id
-       ), added AS (
-         INSERT INTO station (public_id, area_id) SELECT $3 || n, a.id
-         FROM generate_series(1, $1::int) n, area a WHERE a.slug = $2 RETURNING id, public_id
-       ), record AS (
-         INSERT INTO station_record (station_id, source_id, source_ref, name, lat, lon, network_id,
-           status, access, confirmed_on)
-         SELECT d.id, s.id, d.public_id, 'Copy', a.ref_lat, 0, (SELECT id FROM net), 'operational',
-           'open', $5 FROM added d, source s, area a WHERE s.code = 'own' AND a.slug = $2
-         RETURNING id
-       ), plug AS (INSERT INTO connector (record_id, type_code) SELECT id, 'CCS2' FROM record)
-       INSERT INTO station_check (record_id, checked_on, method, collector_id, reviewer_id,
-         reviewed_on) SELECT id, $5, 'in_person', 2, 3, $5 FROM record`,
-      [count, slug, prefix, network, daysAgo(days)],
-    );
-
   test('it takes the oldest city and the oldest highway, not the first name', async () => {
     const early = [
       newCity({ slug: 'aa-city', name: 'AA City' }),
@@ -1233,11 +1521,11 @@ describe('launch check (BR-16)', () => {
 
   test('60 stations of the first city, checked at most 180 days ago (SM-11)', async () => {
     // T1, T3 and T5 count already.
-    await add(56, 'test-city', 'N1', 180, 'QA');
-    await add(5, 'test-city', 'N1', 181, 'QB');
-    await add(5, 'test-town', 'N1', 1, 'QC');
+    await addStations(56, 'test-city', 'N1', 180, 'QA');
+    await addStations(5, 'test-city', 'N1', 181, 'QB');
+    await addStations(5, 'test-town', 'N1', 1, 'QC');
     expect(await find('SM-11', '59 of 60')).toMatchObject({ met: false });
-    await add(1, 'test-city', null, 180, 'QD');
+    await addStations(1, 'test-city', null, 180, 'QD');
     expect(await find('SM-11', '60 of 60')).toMatchObject({ met: true });
     await change(['station', 'hide', 'QD1']);
     expect(await find('SM-11', '59 of 60')).toMatchObject({ met: false });
@@ -1245,14 +1533,14 @@ describe('launch check (BR-16)', () => {
 
   test('5 networks with 3 stations across both areas, never "not known" (SM-7)', async () => {
     for (const [index, name] of ['A1', 'A2', 'A3'].entries()) {
-      await add(3, 'test-city', name, 1, `Q${index}X`);
+      await addStations(3, 'test-city', name, 1, `Q${index}X`);
     }
-    await add(3, 'test-city', null, 1, 'QN');
-    await add(2, 'test-city', 'A4', 1, 'QM');
-    await add(3, 'test-town', 'A5', 1, 'QT');
+    await addStations(3, 'test-city', null, 1, 'QN');
+    await addStations(2, 'test-city', 'A4', 1, 'QM');
+    await addStations(3, 'test-town', 'A5', 1, 'QT');
     // N1 has T1, T3 and T9 in the two areas.
     expect(await find('SM-7', '4 of 5')).toMatchObject({ met: false });
-    await add(1, 'test-highway', 'A4', 1, 'QH');
+    await addStations(1, 'test-highway', 'A4', 1, 'QH');
     expect(await find('SM-7', '5 of 5')).toMatchObject({ met: true });
   });
 
