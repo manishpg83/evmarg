@@ -2,7 +2,7 @@
 import pg from 'pg';
 import { afterEach, describe, expect, test } from 'vitest';
 import { buildApp, type HttpOptions } from './index.ts';
-import { base, documented, expectContract, searchFrom, type Answer } from './testing.ts';
+import { base, documented, expectContract, poolOf, searchFrom, type Answer } from './testing.ts';
 
 type App = ReturnType<typeof buildApp>;
 const open: App[] = [];
@@ -23,7 +23,7 @@ function start(error: Error | null = null, options: Partial<HttpOptions> = {}) {
     return { rows: [] };
   };
   const app = buildApp({
-    pool: { query } as unknown as pg.Pool,
+    pool: poolOf(query),
     log: { write: (line) => void lines.push(line) },
     ...options,
   });

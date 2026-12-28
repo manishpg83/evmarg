@@ -37,6 +37,7 @@ import {
 } from './errors.ts';
 import { addressOf, clientOf, createLimit } from './limits.ts';
 import { map } from './map.ts';
+import { endInTime } from './stop.ts';
 import { createTotalsWriter } from './totals.ts';
 
 export interface HttpOptions {
@@ -84,15 +85,19 @@ export function buildApp({
   app.removeContentTypeParser('text/plain');
   app.setErrorHandler(answerError);
 
-  const db = watched(pool);
+  const ending = new AbortController();
+  const db = watched(pool, ending.signal);
   const states = createStatesCache(db);
-  const totals = createTotalsWriter(db, (lost, error) =>
+  const totals = createTotalsWriter(watched(pool), (lost, error) =>
     app.log.error(
       { ...(error === undefined ? { type: 'stopping' } : forLog(error)), lost },
       'totals_not_saved',
     ),
   );
-  app.addHook('onClose', () => totals.finish());
+  endInTime(app, {
+    endQueries: () => ending.abort(),
+    finishTotals: (limitMs) => totals.finish(limitMs),
+  });
 
   const getLimit = createLimit(300, now);
   const postLimits = new Map([

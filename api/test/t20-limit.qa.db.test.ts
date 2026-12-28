@@ -391,7 +391,8 @@ test('a search is answered when its total cannot be saved, and frees the connect
     const got = await send(call);
     expect(got.status).toBe(200);
     expect(got.seconds).toBeLessThan(3);
-    await expect.poll(busy, { timeout: 8_000, interval: 200 }).toBe(0);
-    expect(output).toContain('totals_not_saved');
+    // The answer comes first, and the query may not have begun yet. The line says that it has ended.
+    await expect.poll(() => output, { timeout: 10_000 }).toContain('totals_not_saved');
+    await freed();
   });
 }, 60_000);

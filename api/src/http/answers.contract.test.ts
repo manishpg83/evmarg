@@ -5,7 +5,14 @@ import { createPool } from '../db/pool.ts';
 import { resetReference } from '../db/reference.ts';
 import { testDatabaseUrl } from '../env.ts';
 import { buildApp } from './index.ts';
-import { base, createApiRolePool, documented, expectContract, searchFrom } from './testing.ts';
+import {
+  base,
+  createApiRolePool,
+  documented,
+  expectContract,
+  poolOf,
+  searchFrom,
+} from './testing.ts';
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
@@ -34,8 +41,7 @@ const bodies: Record<string, [found: object, notFound: object]> = {
   '/places/search': [{ text: 'tes' }, {}],
   '/events': [{ type: 'station_opened' }, {}],
 };
-const failing = (error: Error): pg.Pool =>
-  ({ query: () => Promise.reject(error) }) as unknown as pg.Pool;
+const failing = (error: Error): pg.Pool => poolOf(() => Promise.reject(error));
 const fault = Object.assign(new pg.DatabaseError('fault', 1, 'error'), { code: '42501' });
 
 test('the contract lists the addresses and statuses that this file knows', () => {

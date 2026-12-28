@@ -2,6 +2,7 @@
 import { createPool } from './db/pool.ts';
 import { apiPort, databaseUrl, loadEnv, SettingError } from './env.ts';
 import { buildApp } from './http/index.ts';
+import { stopTimes } from './http/stop.ts';
 
 async function main(): Promise<void> {
   loadEnv();
@@ -12,6 +13,8 @@ async function main(): Promise<void> {
   const app = buildApp({ pool });
 
   const stop = async (): Promise<void> => {
+    // A total that is being saved can hold the pool for 5 s more. app.close() has reported it by then.
+    setTimeout(() => process.exit(), stopTimes.process).unref();
     await app.close();
     await pool.end();
   };

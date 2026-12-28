@@ -98,6 +98,12 @@ export function expectContract(method: string, path: string, answer: Answer): vo
   }
 }
 
+/** Stands in for a pool whose connections all answer with this. */
+export function poolOf(query: (text: string) => Promise<unknown>): Pool {
+  const client = { query, on: () => undefined, off: () => undefined, release: () => undefined };
+  return { query, connect: () => Promise.resolve(client) } as unknown as Pool;
+}
+
 const roles = ['evmarg_api', 'evmarg_command'];
 
 /**

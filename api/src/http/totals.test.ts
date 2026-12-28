@@ -35,7 +35,7 @@ test('finish waits until all is saved, and then reports nothing', async () => {
   const { queries, lost, writer } = start();
   writer.add(day, [search('a')]);
   writer.add(day, [search('a'), search('b')]);
-  const finished = writer.finish();
+  const finished = writer.finish(4_000);
   expect(await endedAfter(finished, 100)).toBe(false);
   queries[0]!.done();
   await vi.advanceTimersByTimeAsync(0);
@@ -48,7 +48,7 @@ test('finish waits until all is saved, and then reports nothing', async () => {
 
 test('finish ends at once when nothing waits, and leaves no timer behind', async () => {
   const { writer } = start();
-  await writer.finish();
+  await writer.finish(4_000);
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -57,7 +57,7 @@ test('finish gives up on a query that does not end, and reports each lost total 
   writer.add(day, [search('a')]);
   writer.add(day, [search('a'), search('b')]);
   writer.add(day, [search('a')]);
-  const finished = writer.finish();
+  const finished = writer.finish(4_000);
   expect(await endedAfter(finished, 3_999)).toBe(false);
   expect(await endedAfter(finished, 1)).toBe(true);
   // One in the running query and three that waited.
@@ -82,6 +82,6 @@ test('a failed save reports all it dropped, and later totals are saved again', a
   writer.add(day, [search('c')]);
   expect(queries.map(({ buckets }) => buckets)).toEqual([['a'], ['c']]);
   queries[1]!.done();
-  await writer.finish();
+  await writer.finish(4_000);
   expect(lost.length).toBe(1);
 });

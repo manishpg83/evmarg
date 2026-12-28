@@ -58,10 +58,10 @@ export function createTotalsWriter(db: Db, onLost: (lost: number, error?: unknow
       if (waiting.size > 0) running ??= save();
     },
     /**
-     * Waits until all is saved, but not longer than the limit, which is below the 5 s in which the
+     * Waits until all is saved, but not longer than the limit: what is left of the time in which the
      * API must stop. A query that still runs then is counted as lost, although it may yet succeed.
      */
-    async finish(limitMs = 4_000): Promise<void> {
+    async finish(limitMs: number): Promise<void> {
       let timer: NodeJS.Timeout | undefined;
       const late = new Promise<void>((done) => {
         timer = setTimeout(() => {
