@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
   cameraFor,
+  distanceInto,
   groupMarkers,
+  isInView,
   onScreen,
   positionOf,
   zoomToSeparate,
@@ -158,5 +160,44 @@ describe('a view that cannot show everything', () => {
     expect(from.y).toBeLessThan(0.01);
     expect(to.x).toBeGreaterThan(width - 0.01);
     expect(to.y).toBeGreaterThan(height - 0.01);
+  });
+});
+
+test.each([
+  ['before the room', 10, 50, -54],
+  ['inside', 70, 110, 0],
+  ['after it', 170, 210, 50],
+  ['longer than the room, and before it', 10, 150, -54],
+  ['longer than the room, and after it', 90, 230, 26],
+])('distanceInto, %s: moved once, it stays', (_, start, end, distance) => {
+  expect(distanceInto(start, end, 64, 160)).toBe(distance);
+  expect(distanceInto(start - distance, end - distance, 64, 160)).toBe(0);
+});
+
+describe('isInView: which parts of the map a view needs', () => {
+  // The middle of part 11/1436/886. At zoom 11 a part is 512 pixels wide.
+  const middle = { x: 1436.5 / 2048, y: 886.5 / 2048 };
+  const phone = { ...middle, zoom: 11, width: 360, height: 480 };
+  const inView = (part: string, view = phone): boolean => isInView(`m://tile/${part}`, view, 15);
+
+  test('only the parts that touch the view', () => {
+    expect(inView('11/1436/886')).toBe(true);
+    expect(inView('11/1437/886')).toBe(false);
+    expect(inView('11/1436/885')).toBe(false);
+    // 76 pixels from the middle of the part to the edge of the view and beyond.
+    const east = { ...phone, x: middle.x + 77 / 512 / 2048 };
+    expect(inView('11/1437/886', east)).toBe(true);
+    expect(inView('11/1435/886', east)).toBe(false);
+    const south = { ...phone, y: middle.y + 17 / 512 / 2048 };
+    expect(inView('11/1436/887', south)).toBe(true);
+  });
+
+  test('only parts of the present zoom, and beyond the file those of its last one', () => {
+    expect(inView('11/1436/886', { ...phone, zoom: 11.99 })).toBe(true);
+    expect(inView('11/1436/886', { ...phone, zoom: 12 })).toBe(false);
+    expect(inView('10/718/443')).toBe(false);
+    const last = { ...phone, x: 22980.5 / 2 ** 15, y: 14180.5 / 2 ** 15 };
+    expect(inView('15/22980/14180', { ...last, zoom: 18 })).toBe(true);
+    expect(inView('15/22981/14180', { ...last, zoom: 18 })).toBe(false);
   });
 });

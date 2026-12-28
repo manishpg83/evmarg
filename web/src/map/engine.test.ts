@@ -118,6 +118,11 @@ test('the map stays in the region, leaves scrolling to the page and shows no cre
   expect(given.onCamera).toHaveBeenCalledWith(expect.objectContaining({ zoom: 11 }));
 });
 
+test('the last zoom is the one of the file, whatever the settings say', async () => {
+  const settings = { ...options().settings, maxZoom: 14 };
+  expect((await openMap(options({ settings }))).lastZoom).toBe(15);
+});
+
 test('tiles come from our own file', async () => {
   const given = options();
   await openMap(given);

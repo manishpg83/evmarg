@@ -1,5 +1,5 @@
 import { flushPromises, type VueWrapper } from '@vue/test-utils';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, type MapSettings, type StationSummary } from '../app/api/client.ts';
 import { openPart, setUpPageTests } from '../app/testing.ts';
 import type { MapOptions } from './engine.ts';
@@ -9,6 +9,11 @@ import StationMap from './StationMap.vue';
 const fake = vi.hoisted(() => ({
   opened: [] as { options: MapOptions; removed: boolean }[],
   fails: false,
+  view: { x: 0, y: 0, zoom: 0 },
+  /** Moves the map to this view, which it reports at once, as a real one does */
+  moveTo: (() => undefined) as (view: { x: number; y: number; zoom: number }) => void,
+  /** The part of a real map that moves the markers, for tests that say where things are */
+  panBy: (() => undefined) as (right: number, down: number) => void,
 }));
 vi.mock('./engine.ts', () => ({
   openMap: (options: MapOptions) => {
@@ -16,11 +21,15 @@ vi.mock('./engine.ts', () => ({
     const map = { options, removed: false };
     fake.opened.push(map);
     let view = options.start;
-    const tell = (): void => options.onCamera({ ...view, width: 800, height: 600 });
+    const tell = (): void => {
+      fake.view = view;
+      options.onCamera({ ...view, width: 800, height: 600 });
+    };
     const moveTo = (next: typeof view): void => {
       view = next;
       tell();
     };
+    fake.moveTo = moveTo;
     tell();
     const layer = document.createElement('div');
     options.container.append(layer);
@@ -28,7 +37,8 @@ vi.mock('./engine.ts', () => ({
       layer,
       moveTo,
       zoomBy: (levels: number) => moveTo({ ...view, zoom: view.zoom + levels }),
-      panBy: vi.fn(),
+      panBy: (right: number, down: number) => fake.panBy(right, down),
+      lastZoom: 15,
       resize: tell,
       remove: () => {
         map.removed = true;
@@ -45,6 +55,7 @@ setUpPageTests();
 beforeEach(() => {
   fake.opened.length = 0;
   fake.fails = false;
+  fake.panBy = () => undefined;
   boxSize = { width: 800, height: 600 };
   vi.stubGlobal(
     'ResizeObserver',
@@ -102,6 +113,16 @@ async function firstView(complete = true): Promise<void> {
   await vi.waitFor(() => expect(fake.opened.length).toBeGreaterThan(0));
   fake.opened.at(-1)!.options.onFirstView(complete);
   await flushPromises();
+}
+/** The address of the part of the map in the middle of the view, or of one beside it */
+function partInView(right = 0, zoom = Math.floor(fake.view.zoom)): string {
+  const [column, row] = [fake.view.x, fake.view.y].map((at) => Math.floor(at * 2 ** zoom));
+  return `evmarg-map-1://tile/${zoom}/${column! + right}/${row!}`;
+}
+/** The one beside it that is nearer, which a view of 800 x 600 shows as well */
+function nextInView(): string {
+  const across = fake.view.x * 2 ** Math.floor(fake.view.zoom);
+  return partInView(across % 1 < 0.5 ? -1 : 1);
 }
 const far = (station: StationSummary, id: string, lat: number): StationSummary => ({
   ...station,
@@ -254,27 +275,346 @@ test('a part that fails later is told, and the markers stay', async () => {
   const { part } = await openStationMap();
   await firstView();
   const { onPart } = fake.opened[0]!.options;
-  onPart(false, 'a');
-  onPart(false, 'b');
+  // Beside each other, and both in a view of 800 x 600.
+  const [a, b, c] = [partInView(), nextInView(), 'evmarg-map-1://tile/0/0/0'];
+  onPart(false, a);
+  onPart(false, b);
   await flushPromises();
   expect(states(part).at(-1)).toBe('ready');
   expect(part.get('[role=status]').text()).toBe('Some of the map could not be loaded.');
   expect(markers().length).toBeGreaterThan(0);
   // Others that arrive do not close the gap.
-  onPart(true, 'c');
-  onPart(true, 'a');
+  onPart(true, c);
+  onPart(true, a);
   await flushPromises();
   expect(part.get('[role=status]').text()).toBe('Some of the map could not be loaded.');
-  onPart(true, 'b');
+  onPart(true, b);
   await flushPromises();
   expect(part.get('[role=status]').text()).toBe('');
 
-  onPart(false, 'a');
+  onPart(false, a);
   await flushPromises();
   await part.get('.top button').trigger('click');
   await vi.waitFor(() => expect(fake.opened).toHaveLength(2));
   await firstView();
   expect(part.get('[role=status]').text()).toBe('');
+});
+
+test('the notice about missing parts is there only while something in view is missing', async () => {
+  const { part } = await openStationMap();
+  await firstView();
+  const { onPart, onCamera } = fake.opened[0]!.options;
+  const notice = () => part.get('[role=status]').text();
+  const tryAgain = () => part.find('.top button').exists();
+  const start = fake.view;
+  const size = { width: 800, height: 600 };
+  onPart(false, partInView());
+  await flushPromises();
+  expect([notice(), tryAgain()]).toEqual(['Some of the map could not be loaded.', true]);
+  // Two whole parts to the east.
+  onCamera({ ...start, x: start.x + 4 / 2 ** Math.floor(start.zoom), ...size });
+  await flushPromises();
+  expect([notice(), tryAgain()]).toEqual(['', false]);
+  // Closer in, the map asks for other parts, and those have arrived.
+  onCamera({ ...start, zoom: start.zoom + 1, ...size });
+  await flushPromises();
+  expect([notice(), tryAgain()]).toEqual(['', false]);
+  // Back at the gap, which nothing has closed.
+  onCamera({ ...start, ...size });
+  await flushPromises();
+  expect([notice(), tryAgain()]).toEqual(['Some of the map could not be loaded.', true]);
+});
+
+test('closer than the map file, its own last zoom tells what is missing, and not the settings', async () => {
+  const { settings } = await results();
+  const { part } = await openStationMap({ settings: { ...settings, maxZoom: 14 } });
+  await firstView();
+  fake.moveTo({ ...fake.view, zoom: 16 });
+  fake.opened[0]!.options.onPart(false, partInView(0, 15));
+  await flushPromises();
+  expect(part.get('[role=status]').text()).toBe('Some of the map could not be loaded.');
+});
+
+test('FC-6: a page in the background does not say "Map unavailable", and waits once it is seen', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  const show = (seen: boolean): void => {
+    hidden.mockReturnValue(!seen);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const { part } = await openStationMap();
+  await vi.waitFor(() => expect(fake.opened).toHaveLength(1));
+  vi.advanceTimersByTime(300_000);
+  await flushPromises();
+  expect(states(part).at(-1)).toBe('loading');
+  // Seen for a while, hidden again, and then seen: the whole wait starts again.
+  show(true);
+  vi.advanceTimersByTime(29_000);
+  show(false);
+  vi.advanceTimersByTime(300_000);
+  show(true);
+  vi.advanceTimersByTime(29_000);
+  await flushPromises();
+  expect(states(part).at(-1)).toBe('loading');
+  vi.advanceTimersByTime(1_000);
+  await flushPromises();
+  expect(states(part).at(-1)).toBe('failed');
+  // Nothing is left to wait for.
+  show(false);
+  show(true);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('a map that works is left alone when the page is hidden and seen again', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const { part } = await openStationMap();
+  await firstView();
+  document.dispatchEvent(new Event('visibilitychange'));
+  vi.advanceTimersByTime(60_000);
+  await flushPromises();
+  expect(states(part)).toEqual(['waiting', 'loading', 'ready']);
+  part.unmount();
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+describe('WCAG 2.4.11: a marker that gets the focus is in sight', () => {
+  // happy-dom has no layout, so this says where things are. Each is [left, top, width, height] in a
+  // map of 360 x 480.
+  type Place = [left: number, top: number, width: number, height: number];
+  let places: Record<'marker' | 'notice' | 'popup', Place>;
+  /** How far the map can still move, up and down */
+  let room: { up: number; down: number };
+  let creditHeight: number;
+  const pans = vi.fn();
+  beforeEach(() => {
+    places = { marker: [40, 200, 156, 44], notice: [8, 64, 298, 90], popup: [8, 180, 344, 260] };
+    room = { up: 1000, down: 1000 };
+    creditHeight = 27;
+    pans.mockClear();
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const { classList } = this;
+      if (this.dataset.marker) return new DOMRect(...places.marker);
+      if (classList.contains('top')) return new DOMRect(...places.notice);
+      if (classList.contains('popup')) return new DOMRect(...places.popup);
+      return new DOMRect(0, 0, 360, 480);
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains('credit') ? creditHeight : 0;
+    });
+    fake.panBy = (right, down) => {
+      pans(right, down);
+      places.marker[0] -= right;
+      places.marker[1] -= Math.min(Math.max(down, -room.up), room.down);
+    };
+    // Whether the focus came from the keyboard is not known here.
+    const matches = HTMLElement.prototype.matches;
+    vi.spyOn(HTMLElement.prototype, 'matches').mockImplementation(function (
+      this: HTMLElement,
+      selector: string,
+    ) {
+      return selector === ':focus-visible' ? true : matches.call(this, selector);
+    });
+  });
+
+  async function open() {
+    const { part, stations } = await openStationMap();
+    await firstView();
+    await part.setProps({
+      stations: [far(stations[0]!, 'A1', -0.2), far(stations[0]!, 'A2', 0.2)],
+    });
+    return part;
+  }
+  async function failPart(): Promise<void> {
+    fake.opened[0]!.options.onPart(false, partInView());
+    await flushPromises();
+  }
+  async function focus(index: number): Promise<void> {
+    markers()[index]!.focus();
+    await flushPromises();
+  }
+  /** happy-dom does not know which focus came from the keyboard. */
+  function findFocused(): void {
+    const find = HTMLElement.prototype.querySelector;
+    vi.spyOn(HTMLElement.prototype, 'querySelector').mockImplementation(function (
+      this: HTMLElement,
+      selector: string,
+    ) {
+      return find.call(this, selector.replace(':focus-visible', ':focus'));
+    });
+  }
+  const top = () => places.marker[1];
+  /** As in a browser: a marker is where Vue has drawn it, and so only moves at the next redraw. */
+  function moveWhenDrawn(): void {
+    const [left, start, width, height] = places.marker;
+    const drawnAt = (marker: HTMLElement) =>
+      marker.style.transform.match(/-?[\d.]+(?=px)/g)!.map(Number) as [number, number];
+    const [x, y] = drawnAt(markers()[0]!);
+    const spy = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    const measure = spy.getMockImplementation()!;
+    spy.mockImplementation(function (this: HTMLElement) {
+      if (!this.dataset.marker) return measure.call(this);
+      const [nowX, nowY] = drawnAt(this);
+      places.marker = [left + nowX - x, start + nowY - y, width, height];
+      return new DOMRect(...places.marker);
+    });
+  }
+
+  test('the map moves it below the notice', async () => {
+    const part = await open();
+    await failPart();
+    places.marker = [40, 80, 156, 44];
+    await focus(0);
+    expect(top()).toBe(64 + 90 + 8);
+    expect(part.get('.top').classes()).not.toContain('aside');
+  });
+
+  test('without a notice, or beside it, the map stays', async () => {
+    await open();
+    places.marker = [40, 80, 156, 44];
+    await focus(0);
+    expect(pans).not.toHaveBeenCalled();
+    markers()[0]!.blur();
+    await failPart();
+    places.marker = [310, 80, 30, 44];
+    await focus(1);
+    expect(pans).not.toHaveBeenCalled();
+  });
+
+  test('a notice that comes while a marker has the focus does not cover it either', async () => {
+    await open();
+    places.marker = [40, 80, 156, 44];
+    await focus(0);
+    findFocused();
+    await failPart();
+    expect(top()).toBe(64 + 90 + 8);
+  });
+
+  test('the notice makes way when the map cannot move, and comes back afterwards', async () => {
+    const part = await open();
+    await failPart();
+    places.marker = [40, 80, 156, 44];
+    room.up = 0;
+    await focus(0);
+    expect(part.get('.top').classes()).toContain('aside');
+    expect(part.get('[role=status]').text()).toBe('Some of the map could not be loaded.');
+    markers()[0]!.blur();
+    await flushPromises();
+    expect(part.get('.top').classes()).not.toContain('aside');
+  });
+
+  test('the pop-up of another station closes when the map cannot move the marker above it', async () => {
+    const part = await open();
+    markers()[0]!.click();
+    await flushPromises();
+    places.marker = [40, 300, 156, 44];
+    room.down = 0;
+    await focus(1);
+    expect(part.find('.popup').exists()).toBe(false);
+    expect(document.activeElement).toBe(markers()[1]);
+  });
+
+  test.each([
+    ['at once', false],
+    ['at the next redraw', true],
+  ])(
+    'without room above the pop-up, the map moves no further than needed (%s)',
+    async (_, drawn) => {
+      const part = await open();
+      const [station] = (await results()).stations as [StationSummary];
+      await part.setProps({ stations: [far(station, 'A1', -0.1), far(station, 'A2', -0.3)] });
+      markers()[1]!.click();
+      await flushPromises();
+      findFocused();
+      // The missing part ends at the equator, 39 pixels above the view. It comes into view when the
+      // map moves down for the marker, and would leave it when the map moves up again.
+      const world = 512 * 2 ** 10;
+      fake.moveTo({ x: 0.5, y: 0.5 + (600 / 2 + 39) / world, zoom: 10 });
+      fake.opened[0]!.options.onPart(false, 'evmarg-map-1://tile/10/512/511');
+      await flushPromises();
+      const notice = () => part.get('[role=status]').text();
+      expect(notice()).toBe('');
+      // 150 pixels high, with room for 96 between the buttons and the pop-up.
+      places.marker = [40, 20, 156, 150];
+      pans.mockClear();
+      if (drawn) moveWhenDrawn();
+      fake.panBy = (right, down) => {
+        pans(right, down);
+        // Without this, a map that never stops would take the test down with it.
+        if (pans.mock.calls.length > 20) return;
+        if (!drawn) {
+          places.marker[0] -= right;
+          places.marker[1] -= down;
+        }
+        const { x, y, zoom } = fake.view;
+        fake.moveTo({ x: x + right / world, y: y + down / world, zoom });
+      };
+      await focus(0);
+      expect(notice()).toBe('Some of the map could not be loaded.');
+      // Below the buttons, and then below the notice once the pop-up has made way.
+      expect(pans.mock.calls).toEqual([
+        [0, -44],
+        [0, -98],
+      ]);
+      markers()[0]!.getBoundingClientRect();
+      expect(top()).toBeCloseTo(64 + 90 + 8);
+      expect(part.find('.popup').exists()).toBe(false);
+      expect(document.activeElement).toBe(markers()[0]);
+      // The map still follows a new search.
+      await part.setProps({ stations: [far(station, 'NEW', 0.1)] });
+      expect(markers().map((marker) => marker.dataset.marker)).toEqual(['NEW']);
+    },
+  );
+
+  test('the place is measured without the scrolling of the browser, which MapLibre undoes', async () => {
+    const part = await open();
+    const canvas = part.get('.canvas').element;
+    // Below the view of 480, and scrolled into sight by the browser.
+    places.marker = [40, 500 - 130, 156, 44];
+    canvas.scrollTop = 130;
+    vi.spyOn(canvas, 'scrollTo').mockImplementation(() => {
+      places.marker[1] += canvas.scrollTop;
+      canvas.scrollTop = 0;
+    });
+    await focus(0);
+    expect(canvas.scrollTop).toBe(0);
+    expect(top()).toBe(480 - 48 - 20 - 44);
+    expect(pans).toHaveBeenCalledTimes(1);
+  });
+
+  test('a notice that goes does not move the map', async () => {
+    await open();
+    await failPart();
+    places.marker = [40, 200, 156, 44];
+    await focus(0);
+    findFocused();
+    places.marker = [40, 20, 156, 44];
+    fake.opened[0]!.options.onPart(true, partInView());
+    await flushPromises();
+    expect(pans).not.toHaveBeenCalled();
+  });
+
+  test('the pop-up stays when the map can move', async () => {
+    const part = await open();
+    markers()[0]!.click();
+    await flushPromises();
+    places.marker = [40, 300, 156, 44];
+    await focus(1);
+    expect(top()).toBe(180 - 20 - 44);
+    expect(part.find('.popup').exists()).toBe(true);
+  });
+
+  test('AC-45: the map moves it above the credit, however high that is', async () => {
+    await open();
+    creditHeight = 130;
+    places.marker = [40, 340, 156, 44];
+    await focus(0);
+    expect(top()).toBe(480 - 130 - 20 - 44);
+  });
 });
 
 test('FC-6: a map that failed stays "failed" while the page hides it, and then tries again', async () => {
@@ -356,9 +696,14 @@ test('AC-70: our own words may use two lines, and markers are as wide as the wid
 });
 
 test('taking the map away stops it', async () => {
+  const added = vi.spyOn(document, 'addEventListener');
+  const removed = vi.spyOn(document, 'removeEventListener');
   const { part } = await openStationMap();
   await firstView();
   part.unmount();
+  const listeners = added.mock.calls.filter(([name]) => name === 'visibilitychange');
+  expect(listeners.length).toBeGreaterThan(0);
+  for (const [name, listener] of listeners) expect(removed).toHaveBeenCalledWith(name, listener);
   expect(fake.opened[0]!.removed).toBe(true);
   expect(fake.opened[0]!.options.signal.aborted).toBe(true);
   expect(disconnect).toHaveBeenCalled();

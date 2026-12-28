@@ -47,7 +47,7 @@ defineExpose({ focus: (): void => closeButton.value?.focus() });
   position: relative;
   flex: 0 1 auto;
   min-height: 0;
-  max-height: 70%;
+  max-height: 75%;
   max-width: 360px;
   margin: 0 var(--s-2);
   overflow: auto;

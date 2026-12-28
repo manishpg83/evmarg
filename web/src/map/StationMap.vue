@@ -42,7 +42,8 @@ export interface SearchPoint {
  * loaded once the box has a size on the screen, so a map that CSS hides costs nothing. When it is
  * hidden again it stays as it was. Taking the component away stops everything.
  *
- * The box is 65vh and at least 420px high in every state. A class of the page can change that.
+ * The box is 65vh and at least 420px high in every state. A class of the page can change that. The
+ * credit is in its lower right corner, and with large text in a strip below the map (AC-45).
  * Everything the map tells is in the list as well, which is the way for keyboard and screen reader
  * (AC-43). Markers are buttons all the same.
  */
@@ -65,7 +66,9 @@ import type { Engine } from './engine.ts';
 import {
   cameraFor,
   closerThanFile,
+  distanceInto,
   groupMarkers,
+  isInView,
   onScreen,
   positionOf,
   zoomToSeparate,
@@ -92,14 +95,22 @@ const emit = defineEmits<{ state: [state: MapState] }>();
 const { t, locale } = useI18n();
 const { network, highestPower } = useStationText();
 
-/** For the code, the index of the file and the first view together. The API's limit covers none. */
+/**
+ * For the code, the index of the file and the first view together. The API's limit covers none. Only
+ * counts while the driver can see the page.
+ */
 const longestWait = 30_000;
 /** Closest zoom when the map chooses it, so that the streets around a lone station can be seen. */
 const closestView = 14;
 /** Room for the point below a marker, and for the ring around a chosen one. */
 const markerGap = { across: 12, down: 20 };
-/** What lies over the edges of the map: buttons at the top and the credit at the bottom. */
+/**
+ * What lies over the edges of the map: buttons at the top and the credit at the bottom. See also
+ * bottomEdge().
+ */
 const edge = { top: 64, bottom: 48, side: 12 };
+/** Between the notice and a marker below it, with room for the ring of the focus */
+const noticeGap = 8;
 
 type Placed = Position & { station: StationSummary };
 
@@ -107,6 +118,8 @@ const box = useTemplateRef<HTMLElement>('box');
 const canvas = useTemplateRef<HTMLElement>('canvas');
 const sample = useTemplateRef<HTMLElement>('sample');
 const popup = useTemplateRef<InstanceType<typeof MapPopup>>('popup');
+const credit = useTemplateRef<HTMLElement>('credit');
+const noticeBox = useTemplateRef<HTMLElement>('noticeBox');
 
 const size = shallowRef<Size>({ width: 0, height: 0 });
 const visible = ref(false);
@@ -116,10 +129,18 @@ const camera = shallowRef<Camera>();
 const markerSize = shallowRef<Size>({ width: 156, height: 44 });
 /** The parts of the map that could not be loaded and did not arrive later. */
 const missing = ref(new Set<string>());
-const incomplete = computed(() => missing.value.size > 0);
+/** Only what is missing in the present view. The rest is told when the driver comes back to it. */
+const incomplete = computed(() => {
+  const view = camera.value;
+  const lastZoom = engine.value?.lastZoom;
+  if (!view || lastZoom === undefined) return false;
+  return [...missing.value].some((part) => isInView(part, view, lastZoom));
+});
 const chosen = shallowRef<string[]>([]);
 let current: AbortController | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** Ends the wait for the present map. */
+let giveUp: () => void = () => undefined;
 let observer: ResizeObserver | undefined;
 /** The view does not show the present result yet. */
 let outOfView = true;
@@ -132,6 +153,13 @@ const state = computed<MapState>(() => {
   return settings ? loadState.value : 'loading';
 });
 watch(state, (now) => emit('state', now), { immediate: true });
+const notice = computed(() => {
+  if (state.value === 'loading') return t('map.loading');
+  return state.value === 'ready' && incomplete.value ? t('map.incomplete') : '';
+});
+/** The notice is out of sight while it would cover the marker with the focus. */
+const noticeAside = ref(false);
+watch(camera, () => (noticeAside.value = false));
 
 const placed = computed<Placed[]>(() =>
   stations.map((station) => ({ ...positionOf(station), station })),
@@ -191,10 +219,16 @@ function regionOf({ bounds }: MapSettings): Region {
   };
 }
 
+function bottomEdge(): number {
+  // With large text the credit is below the map and not on it.
+  if (canvas.value!.clientHeight < box.value!.clientHeight) return edge.side;
+  return Math.max(edge.bottom, credit.value?.offsetHeight ?? 0);
+}
+
 function viewOf(items: Position[], limits: Limits): Position & { zoom: number } {
   const edges = {
     top: edge.top + markerBox.value.height,
-    bottom: edge.bottom,
+    bottom: bottomEdge(),
     side: edge.side + markerBox.value.width / 2,
   };
   return cameraFor(items, size.value, edges, limits);
@@ -204,6 +238,17 @@ function showAll(): void {
   // Without settings the map is about to stop, and start() shows the result when it is back.
   outOfView = !settings || !engine.value || !visible.value;
   if (!outOfView) engine.value!.moveTo(wantedView(settings!));
+}
+
+/**
+ * A page in the background gets no drawing frames, and without them MapLibre asks for nothing. So the
+ * wait starts when the driver can see the page, and starts again after each time it was hidden.
+ */
+function wait(): void {
+  clearTimeout(timer);
+  if (current && loadState.value === 'loading' && !document.hidden) {
+    timer = setTimeout(giveUp, longestWait);
+  }
 }
 
 function stop(): void {
@@ -236,7 +281,8 @@ async function start(view?: Position & { zoom: number }): Promise<void> {
     else fail();
   };
   // A slow map of which a part is there is better than none.
-  timer = setTimeout(() => finish(arrived), longestWait);
+  giveUp = () => finish(arrived);
+  wait();
   try {
     const { openMap } = await import('./engine.ts');
     if (mine.signal.aborted) return;
@@ -286,7 +332,7 @@ function retry(): void {
 }
 
 function measure(): void {
-  const { clientWidth: width = 0, clientHeight: height = 0 } = box.value ?? {};
+  const { clientWidth: width = 0, clientHeight: height = 0 } = canvas.value ?? {};
   visible.value = width > 0 && height > 0;
   // Hidden for now. The map keeps its size and position.
   if (!visible.value) return;
@@ -302,12 +348,14 @@ function measure(): void {
 
 onMounted(() => {
   observer = new ResizeObserver(measure);
-  observer.observe(box.value!);
+  observer.observe(canvas.value!);
   observer.observe(sample.value!);
+  document.addEventListener('visibilitychange', wait);
   measure();
 });
 onBeforeUnmount(() => {
   observer?.disconnect();
+  document.removeEventListener('visibilitychange', wait);
   stop();
 });
 
@@ -348,25 +396,66 @@ const markerOf = (id: string): HTMLElement | undefined => {
   );
 };
 
-/** Moves the map when buttons, the pop-up or the edge cover a marker. */
+/**
+ * Moves the map when buttons, the notice, the pop-up, the credit or the edge cover a marker. A second
+ * call changes nothing, also when there is no room for the marker. Otherwise the notice, which can
+ * come and go with each move, could have the map moved back and forth without end.
+ */
 function uncover(marker: HTMLElement): void {
-  if (!box.value) return;
-  const all = box.value.getBoundingClientRect();
+  if (!canvas.value) return;
+  // The browser scrolls the box to a marker that gets the focus beyond its edge, and MapLibre undoes
+  // that a moment later. Measured in between, the marker would seem to be in sight.
+  canvas.value.scrollTo(0, 0);
+  const all = canvas.value.getBoundingClientRect();
   const it = marker.getBoundingClientRect();
   const over = popup.value?.$el as HTMLElement | undefined;
   const card = over?.getBoundingClientRect();
-  const beside = card !== undefined && it.left > card.right;
-  const top = all.top + edge.top;
-  const bottom = (card && !beside ? card.top : all.bottom - edge.bottom) - markerGap.down;
-  const left = all.left + edge.side;
-  const right = all.right - edge.side;
-  let across = 0;
-  if (it.left < left) across = it.left - left;
-  else if (it.right > right) across = it.right - right;
-  let down = 0;
-  if (it.top < top) down = it.top - top;
-  else if (it.bottom > bottom) down = Math.max(it.bottom - bottom, 0);
+  const across = distanceInto(it.left, it.right, all.left + edge.side, all.right - edge.side);
+  const beside = card !== undefined && it.left - across > card.right;
+  const bottom = (card && !beside ? card.top : all.bottom - bottomEdge()) - markerGap.down;
+  let top = all.top + edge.top;
+  const note = notice.value ? noticeBox.value?.getBoundingClientRect() : undefined;
+  if (note && it.left - across < note.right) {
+    const below = note.bottom + noticeGap;
+    // Without room below it, showFocused() puts the notice aside.
+    if (below + it.height <= bottom) top = Math.max(top, below);
+  }
+  const down = distanceInto(it.top, it.bottom, top, bottom);
   if (across || down) engine.value?.panBy(across, down);
+}
+
+function covers(over: HTMLElement | null | undefined, marker: HTMLElement): boolean {
+  if (!over) return false;
+  const a = over.getBoundingClientRect();
+  const b = marker.getBoundingClientRect();
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+/** Counts the calls of showFocused(). */
+let lastCall = 0;
+
+/**
+ * The marker with the focus must be in sight (WCAG 2.4.11). At the end of the region the map cannot
+ * move far enough, and then what covers the marker makes way.
+ *
+ * Its first move can bring the notice, which calls it again while it waits. Only the last call goes
+ * on. Two would both measure before the markers are drawn again, and the map would move twice as far.
+ */
+async function showFocused(marker: HTMLElement): Promise<void> {
+  const call = ++lastCall;
+  const isOver = () => call !== lastCall || document.activeElement !== marker;
+  uncover(marker);
+  await nextTick();
+  if (isOver()) return;
+  if (covers(popup.value?.$el as HTMLElement | undefined, marker)) {
+    chosen.value = [];
+    await nextTick();
+    if (isOver()) return;
+    uncover(marker);
+    await nextTick();
+    if (isOver()) return;
+  }
+  noticeAside.value = notice.value !== '' && covers(noticeBox.value, marker);
 }
 
 async function press({ members }: Group<Placed>): Promise<void> {
@@ -407,8 +496,19 @@ async function close(): Promise<void> {
 function onMarkerFocus(event: FocusEvent): void {
   const marker = event.currentTarget as HTMLElement;
   // Reached with Tab. A press with the finger or mouse must not move the map away from under it.
-  if (marker.matches(':focus-visible')) uncover(marker);
+  if (marker.matches(':focus-visible')) void showFocused(marker);
 }
+
+// The notice can also come while a marker has the focus. When it goes, nothing has to move.
+watch(
+  notice,
+  (now) => {
+    if (!now) return;
+    const marker = engine.value?.layer.querySelector<HTMLElement>('[data-marker]:focus-visible');
+    if (marker && covers(noticeBox.value, marker)) void showFocused(marker);
+  },
+  { flush: 'post' },
+);
 </script>
 
 <template>
@@ -442,6 +542,7 @@ function onMarkerFocus(event: FocusEvent): void {
           :aria-expanded="open"
           @click="press(group)"
           @focus="onMarkerFocus"
+          @blur="noticeAside = false"
           @keydown.esc="close"
         >
           <span v-if="count > 1" class="whole">{{ t('map.stations', { count }, count) }}</span>
@@ -464,11 +565,8 @@ function onMarkerFocus(event: FocusEvent): void {
       <p>{{ t('map.unavailable.text') }}</p>
       <BaseButton v-if="state === 'failed'" @click="retry">{{ t('app.tryAgain') }}</BaseButton>
     </div>
-    <div class="top">
-      <p role="status" :class="{ note: state === 'loading' || (state === 'ready' && incomplete) }">
-        <template v-if="state === 'loading'">{{ t('map.loading') }}</template>
-        <template v-else-if="state === 'ready' && incomplete">{{ t('map.incomplete') }}</template>
-      </p>
+    <div ref="noticeBox" class="top" :class="{ aside: noticeAside }">
+      <p role="status" :class="{ note: notice }">{{ notice }}</p>
       <BaseButton v-if="state === 'ready' && incomplete" @click="retry">
         {{ t('app.tryAgain') }}
       </BaseButton>
@@ -481,17 +579,17 @@ function onMarkerFocus(event: FocusEvent): void {
         :stations="chosenStations"
         @close="close"
       />
-      <p v-if="settings && state !== 'failed'" class="credit">
-        <a
-          v-for="{ text, url } in settings.credits"
-          :key="url"
-          :href="url"
-          target="_blank"
-          rel="noopener noreferrer"
-          >{{ text }}</a
-        >
-      </p>
     </div>
+    <p v-if="settings && state !== 'failed'" ref="credit" class="credit">
+      <a
+        v-for="{ text, url } in settings.credits"
+        :key="url"
+        :href="url"
+        target="_blank"
+        rel="noopener noreferrer"
+        >{{ text }}</a
+      >
+    </p>
   </section>
 </template>
 
@@ -504,6 +602,10 @@ function onMarkerFocus(event: FocusEvent): void {
 }
 
 .station-map {
+  /* The second row is as high as the credit. */
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  container-type: inline-size;
   overflow: hidden;
   /* The markers have a z-index, which must not count outside the map. */
   isolation: isolate;
@@ -516,6 +618,8 @@ function onMarkerFocus(event: FocusEvent): void {
 
 .canvas {
   position: absolute;
+  /* In a grid, this says what "inset" counts from: the map goes on behind the credit. */
+  grid-row: 1 / 3;
   inset: 0;
   /* Keeps the z-index of the markers in here. The buttons and the pop-up are always on top. */
   z-index: 0;
@@ -630,7 +734,9 @@ function onMarkerFocus(event: FocusEvent): void {
 
 .top {
   position: absolute;
-  inset: 64px var(--s-2) auto;
+  /* No wider than what is in it, which tells whether it covers a marker. */
+  inset: 64px auto auto var(--s-2);
+  max-width: calc(100% - 2 * var(--s-2));
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
@@ -640,6 +746,15 @@ function onMarkerFocus(event: FocusEvent): void {
 
 .top > * {
   pointer-events: auto;
+}
+
+/* Not "visibility", so that a screen reader does not hear the notice again when it is back. */
+.aside {
+  opacity: 0;
+}
+
+.aside > * {
+  pointer-events: none;
 }
 
 .note {
@@ -652,10 +767,10 @@ function onMarkerFocus(event: FocusEvent): void {
 
 .bottom {
   position: absolute;
-  inset: 72px 0 0;
+  grid-row: 1 / 2;
+  inset: 72px 0 var(--s-2);
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
   justify-content: flex-end;
   pointer-events: none;
 }
@@ -665,14 +780,33 @@ function onMarkerFocus(event: FocusEvent): void {
 }
 
 .credit {
+  /* On top of the map, which has a z-index. */
+  position: relative;
+  grid-row: 2;
   display: flex;
   flex-wrap: wrap;
-  flex: none;
   gap: 0 var(--s-3);
-  align-self: flex-end;
+  justify-self: end;
   margin: 0;
   padding: 2px var(--s-2);
   background: var(--c-surface);
   font-size: var(--t-s);
+}
+
+/* With large text on a narrow map the credit needs more than one line. On the map it would then hide
+   the markers at the end of the region, where the map cannot move them away from it. */
+@container (max-width: 19rem) {
+  .canvas {
+    grid-row: 1 / 2;
+  }
+
+  .credit {
+    justify-self: stretch;
+  }
+
+  /* As high as with the credit on the map, so that a marker above it can still be seen in part. */
+  .bottom > .popup {
+    max-height: 85%;
+  }
 }
 </style>

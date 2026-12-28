@@ -46,6 +46,28 @@ export function onScreen({ x, y }: Position, camera: Camera): Position {
 }
 
 /**
+ * Whether a part of the map is one that this view needs. "part" is its address, which ends in
+ * /zoom/column/row. "maxZoom" is the last zoom in the map file. Parts of another zoom do not count:
+ * the map asks for those of the present one.
+ */
+export function isInView(part: string, camera: Camera, maxZoom: number): boolean {
+  const [zoom, column, row] = part.split('/').slice(-3).map(Number) as [number, number, number];
+  if (zoom !== Math.min(Math.floor(camera.zoom), maxZoom)) return false;
+  const from = onScreen({ x: column / 2 ** zoom, y: row / 2 ** zoom }, camera);
+  const to = onScreen({ x: (column + 1) / 2 ** zoom, y: (row + 1) / 2 ** zoom }, camera);
+  return from.x < camera.width && to.x > 0 && from.y < camera.height && to.y > 0;
+}
+
+/**
+ * How far something from "start" to "end" must move back to lie between "low" and "high". Without
+ * room for all of it, its start goes to "low". So once it has moved, the answer is always 0.
+ */
+export function distanceInto(start: number, end: number, low: number, high: number): number {
+  if (start < low || end - start > high - low) return start - low;
+  return Math.max(end - high, 0);
+}
+
+/**
  * Joins markers that would overlap (AC-11). "box" is the room one marker needs. A group stands at its
  * first member and not in the middle, because in the middle it could overlap the next one. Moving
  * the map changes nothing, only zooming does.

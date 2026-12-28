@@ -48,6 +48,8 @@ export interface Engine {
   zoomBy: (levels: number) => void;
   /** In pixels, to the right and down */
   panBy: (right: number, down: number) => void;
+  /** The last zoom in the map file. Closer in, the map asks for the parts of this one. */
+  lastZoom: number;
   /** To call when the container has changed its size */
   resize: () => void;
   remove: () => void;
@@ -173,6 +175,7 @@ export async function openMap(options: MapOptions): Promise<Engine> {
     moveTo: (view) => map.jumpTo({ center: centreOf(view), zoom: view.zoom }),
     zoomBy: (levels) => map.jumpTo({ zoom: map.getZoom() + levels }),
     panBy: (right, down) => map.panBy([right, down], { animate: false }),
+    lastZoom: header.maxZoom,
     resize: () => {
       map.resize();
       tellCamera();
