@@ -31,6 +31,9 @@ export function isDate(text: string): boolean {
   return !Number.isNaN(moment) && new Date(moment).toISOString().startsWith(text);
 }
 
+/** BR-7: a station check date or a price date of our own list is this day or later. */
+export const earliestDate = '2020-01-01';
+
 /** BR-20: days since the last check. visible_station() holds the third limit, 365 days. */
 export const recheckAfterDays = 150;
 const warnAfterDays = 180;

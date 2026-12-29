@@ -139,6 +139,7 @@ describe('AC-81, AC-82, BR-7, BR-18: what is not published', () => {
     ['one digit', { checked_on: '2026-1-2' }],
     ['with a time', { checked_on: '2026-12-20 10:00' }],
     ['infinity', { checked_on: 'infinity' }],
+    ['checked before 2020', { checked_on: '1999-01-01', reviewed_on: '1999-01-01' }],
     ['reviewed before', { reviewed_on: '2026-12-19' }],
     ['price seen tomorrow', { price: 'Rs 1', price_seen_on: '2026-12-24' }],
     ['a formula in name', { name: '=HYPERLINK("http://site.example","x")' }],
@@ -171,7 +172,9 @@ describe('AC-81, AC-82, BR-7, BR-18: what is not published', () => {
       { connector_2_type: 'CCS2', connector_2_quantity: '2', connector_2_power_kw: '60' },
     ],
     ['the lowest edge of the area', { latitude: '-0.0500', longitude: '-0.0500' }],
-    ['an old check', { checked_on: '1999-01-01', reviewed_on: '1999-01-01' }],
+    // BR-7 since requirements 1.2: the earliest day. T48's tests hold the days before it.
+    ['the oldest check', { checked_on: '2020-01-01', reviewed_on: '2020-01-01' }],
+    ['the oldest price', { price: 'Rs 1', price_seen_on: '2020-01-01' }],
   ])('%s: accepted, saved, and the same file again changes nothing', async (_, changes) => {
     // A row that the check accepts but the database refuses would stop every other row.
     expect((await apply(row(changes))).counts).toMatchObject({ added: 1, rejected: 0 });

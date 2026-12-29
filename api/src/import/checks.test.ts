@@ -192,6 +192,27 @@ describe('a row of our own list', () => {
     expect(record).toBeNull();
   });
 
+  test('a check or price before 2020-01-01 is rejected, and that day is accepted (BR-7)', () => {
+    const early = 'is before 2020-01-01, the earliest date that we accept';
+    const checked = (day: string) => check({ checked_on: day, reviewed_on: '2020-01-02' });
+    const priced = (day: string) => check({ price: 'Rs 1', price_seen_on: day });
+
+    expect(checked('2019-12-31')).toMatchObject({
+      problems: [`checked_on ${early}`],
+      record: null,
+    });
+    expect(priced('2019-12-31')).toMatchObject({
+      problems: [`price_seen_on ${early}`],
+      record: null,
+    });
+    for (const day of ['2020-01-01', '2020-01-02']) {
+      expect(checked(day)).toMatchObject({ problems: [], record: { confirmedOn: day } });
+      expect(priced(day)).toMatchObject({ problems: [], record: { priceSeenOn: day } });
+    }
+    const both = { checked_on: '1999-01-01', price: 'Rs 1', price_seen_on: '1999-01-01' };
+    expect(check(both).problems).toHaveLength(2);
+  });
+
   test('no reason repeats what a cell holds', () => {
     const wrong = Object.fromEntries(columns.map((column) => [column, 'SECRET+91 98765']));
     const { problems, id } = check(wrong);
@@ -336,6 +357,14 @@ describe('a row from an outside source', () => {
     expect(problems).toEqual([]);
     expect(record).toMatchObject({ check: null, findingNote: null, confirmedOn: '2026-12-20' });
     expect(noteLeftOut).toContain('outside source');
+  });
+
+  test('the earliest date is only for our own list (BR-7)', () => {
+    const old = { checked_on: '2019-12-31', price: 'Rs 1', price_seen_on: '2019-12-31' };
+    expect(check({ ...outside, ...old }, f1)).toMatchObject({
+      problems: [],
+      record: { confirmedOn: '2019-12-31', priceSeenOn: '2019-12-31' },
+    });
   });
 
   test('a row for another source, or under another licence, is rejected', () => {

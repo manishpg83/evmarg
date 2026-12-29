@@ -2,7 +2,7 @@
 // No message repeats what is in a cell: a staff code or a phone number can stand in the wrong column,
 // and the report is kept for longer than names may be.
 import { areaAt, contains, type Area, type State } from '../domain/areas.ts';
-import { dateInIndia, daysBetween, isDate } from '../domain/dates.ts';
+import { dateInIndia, daysBetween, earliestDate, isDate } from '../domain/dates.ts';
 import type { StationCheck, StationConnector, StationRecord } from '../domain/records.ts';
 import { networkKey } from '../domain/text.ts';
 import { choices, columns, connectorNumbers, networkNotKnown, type Column } from './columns.ts';
@@ -112,6 +112,12 @@ export function checkRow({ row, cells }: SheetRow, known: Known): CheckedRow {
       return bad(column, 'must be a date written YYYY-MM-DD, such as 2026-01-31');
     }
     return value > today ? bad(column, 'is in the future') : value;
+  };
+  /** The date of a check or a price. The limit is only for our own list (BR-7). */
+  const dateSeen = (column: 'checked_on' | 'price_seen_on', required: boolean): string | null => {
+    const value = date(column, required);
+    if (value === null || !source.own || value >= earliestDate) return value;
+    return bad(column, `is before ${earliestDate}, the earliest date that we accept`);
   };
   const whole = (column: Column, required: boolean): number | null => {
     const value = cells[column];
@@ -313,7 +319,7 @@ export function checkRow({ row, cells }: SheetRow, known: Known): CheckedRow {
   const access = choice('access', source.own);
   const openingHours = publicText('opening_hours', 200);
   const priceText = publicText('price', 200);
-  const priceSeenOn = date('price_seen_on', false);
+  const priceSeenOn = dateSeen('price_seen_on', false);
   if (cells.price !== '' && cells.price_seen_on === '') {
     bad('price_seen_on', 'is missing. A price needs the date it was seen');
   }
@@ -322,7 +328,7 @@ export function checkRow({ row, cells }: SheetRow, known: Known): CheckedRow {
   }
   const networkStationRef = text('printed_number', 60);
   const vehiclesServed = choice('vehicles_served', false);
-  const confirmedOn = date('checked_on', source.own);
+  const confirmedOn = dateSeen('checked_on', source.own);
   const licence = text('licence', 200, true);
 
   let check: StationCheck | null = null;

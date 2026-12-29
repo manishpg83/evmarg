@@ -142,6 +142,31 @@ describe('applying', () => {
     expect(await own('D2')).toBeDefined();
   });
 
+  test('a date before 2020-01-01 rejects its own row only, in the trial run too (AC-32)', async () => {
+    const rows = [
+      row({ checked_on: '2019-12-31' }),
+      row({ station_id: 'D2', latitude: '0.12', price: 'Rs 1', price_seen_on: '2019-12-31' }),
+      row({
+        station_id: 'D3',
+        latitude: '0.14',
+        checked_on: '2020-01-01',
+        reviewed_on: '2020-01-01',
+        price: 'Rs 1',
+        price_seen_on: '2020-01-01',
+      }),
+    ];
+    const rejected = [
+      { id: 'D1', reasons: [expect.stringContaining('checked_on is before 2020-01-01')] },
+      { id: 'D2', reasons: [expect.stringContaining('price_seen_on is before 2020-01-01')] },
+    ];
+    const trial = (await check(rows)).report;
+    expect(trial).toMatchObject({ rejected, counts: { added: 1, rejected: 2 } });
+    expect(await apply(rows)).toMatchObject({ rejected, counts: { added: 1, rejected: 2 } });
+    expect(await own('D1')).toBeUndefined();
+    expect(await own('D2')).toBeUndefined();
+    expect(await own('D3')).toMatchObject({ confirmedOn: '2020-01-01', priceSeenOn: '2020-01-01' });
+  });
+
   test('a row without power keeps the earlier version (AC-81)', async () => {
     const before = await own('T1');
     const report = await apply([await sheetRow('T1', { connector_1_power_kw: '' }), row()]);
