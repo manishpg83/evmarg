@@ -200,7 +200,8 @@ export interface paths {
         };
         /**
          * Sources, credits and the date the station list was last updated
-         * @description AC-46. The explanations on the page are client text.
+         * @description AC-46. The explanations on the page are client text. Open Charge Map is in `sources`, with `use` `leads`,
+         *     only while we hold a record of it (AC-130). Its records are in no other answer of this API (AC-131).
          */
         get: operations["getAboutData"];
         put?: never;
@@ -550,11 +551,34 @@ export interface components {
             network: {
                 slug: components["schemas"]["Slug"];
                 name: string;
-                /** @description As printed. Remove everything but digits and a leading + for the `tel` link. */
+                /**
+                 * @description As printed. Always show and copy it exactly as sent. The `tel:` link is made like this:
+                 *
+                 *     1. Trim it. If it then holds anything but digits, spaces, `.`, `-`, `(`, `)` and one `+` at the
+                 *        start, or has a line break, there is no link.
+                 *     2. If it starts with `+`, take out every `(0)`, also with spaces inside the brackets. That 0 is
+                 *        dialled only inside the country. Without a leading `+`, keep the 0.
+                 *     3. Keep the digits, and the `+` at the start.
+                 *     4. If the result starts with `+910`, take out that 0. No Indian number has a 0 after +91.
+                 *     5. With fewer than 3 or more than 15 digits there is no link.
+                 *
+                 *     Without a link, show the number as text, with Copy.
+                 *
+                 *     | Printed | Link |
+                 *     |---|---|
+                 *     | `1800 000 0001` | `tel:18000000001` |
+                 *     | `+91 (0)79 1234 5678` | `tel:+917912345678` |
+                 *     | `+91 (079) 1234 5678` | `tel:+917912345678` |
+                 *     | `(0)79 1234 5678` | `tel:07912345678` |
+                 *     | `079-1234 5678` | `tel:07912345678` |
+                 *     | `1912` | `tel:1912` |
+                 *     | `1912 / 1800 000 0001` | none |
+                 */
                 phone: string | null;
                 /**
                  * Format: uri
-                 * @description Always http or https. Show it without the scheme.
+                 * @description Always http or https. Link to the full address. Show and copy it without the scheme. Leave out a
+                 *     final `/` only when the path is just `/` and there is no query or fragment.
                  */
                 website: string | null;
             } | null;
@@ -637,7 +661,7 @@ export interface components {
             sources: {
                 name: string;
                 /**
-                 * @description `leads`: hints for visits, not shown to drivers.
+                 * @description `leads`: say that the records are used only to choose which stations to visit, and are not shown (AC-130).
                  * @enum {string}
                  */
                 use: "stations" | "leads" | "map_and_places";
@@ -1399,7 +1423,7 @@ export interface operations {
                      *         {
                      *           "name": "Open Charge Map",
                      *           "use": "leads",
-                     *           "creditText": "[Wording to be confirmed]",
+                     *           "creditText": "Open Charge Map contributors",
                      *           "url": "https://openchargemap.org/",
                      *           "licenceName": "CC BY 4.0",
                      *           "licenceUrl": "https://creativecommons.org/licenses/by/4.0/"

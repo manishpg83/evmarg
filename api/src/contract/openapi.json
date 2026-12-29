@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "EVMarg API",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "Frontend and backend are both built from this file. If something is missing or wrong, report it.\nDo not work around it. IDs such as AC-17 refer to docs/requirements/requirements.md.\n\n## Rules for every endpoint\n\n- **Base path** `/api/v1`, same origin as the website. JSON, UTF-8, camelCase names.\n- **Auth**: none. Drivers do not sign in (Q-8), so every endpoint is public, reads only published\n  data and never says that hidden data exists. There is no HTTP endpoint for maintainers. Imports and\n  changes are commands on the server (architecture.md, section 6). A request to any admin-looking path\n  gets the ordinary 404 `route_not_found`.\n- **Cookies**: none are set or read, so there is no CSRF token. No CORS headers are sent. Native apps\n  do not need them.\n- **Coordinates and place names are sent only in a POST body**, never in a path, query or header,\n  so that they cannot reach a log (requirements section 7). The server never logs a body.\n- **Null means \"not recorded\"**. The client shows the wording in AC-21, AC-24 or AC-52. Every property\n  listed as required is always present, even when null. The server never omits it or sends \"\".\n- **Text is plain text.** Render it as text, never as HTML (BR-23). The server sends data and codes,\n  not sentences. All sentences live in the client's translation files (AC-44).\n- **Dates** are `YYYY-MM-DD` in Asia/Kolkata. \"Days since\" is whole calendar days in Asia/Kolkata.\n- **New fields and new enum values may be added** within v1. Clients ignore unknown fields. Each enum\n  that may grow says what to do with an unknown value.\n- **Languages**: names come in one language at launch. No language parameter exists yet.\n\n## Order and size of lists\n\nThere is no server-side pagination. `POST /searches` returns every match at once, because the map must\nhold them all (AC-9). The client shows 20 in the list and reveals 20 more from the same response on each\n\"Show more\" (AC-12), so \"Show more\" makes no request and works offline. No list is ever cut short\nsilently. Each list below states its order. \"A to Z\" ignores case and uses English collation.\n\n## Rate limits\n\nPer client address: IPv4 in full, IPv6 by its /64 prefix. Limits are separate from each other.\n\n| Group | Limit |\n|---|---|\n| `POST /searches` | 60 in any 60 seconds. Request 61 gets 429, and further searches are refused for 60 seconds from that moment (FC-12). Refused requests do not extend the block |\n| `POST /places/search` | 120 in any 60 seconds, same behaviour |\n| `POST /events` | 120 in any 60 seconds, same behaviour. The client ignores the 429 |\n| All GET together | 300 in any 60 seconds, same behaviour |\n\nInvalid requests count too. A 429 always carries `Retry-After` in whole seconds.\nThe client waits 300 ms after the last filter change before it searches again, and cancels an older\nsearch that is still running.\n\n## Errors\n\nEvery response of 400 or above, including those made by the web server in front of the API, has the\n`Error` body. The client chooses its wording from `code`, never from `message`. `message` is English,\nfor developers, and never holds internal detail (FC-10). No answer, or an answer that is not JSON,\nis treated as `service_unavailable`, or as offline when the browser reports no connection (FC-5).\n\n## Caching\n\nGET responses send `Cache-Control: public, max-age=60`. With the server's own 60-second reload of areas,\na maintainer's change shows within 2 minutes (the limit is 5). POST and error responses send `no-store`.\n"
   },
   "servers": [
@@ -875,7 +875,7 @@
         ],
         "operationId": "getAboutData",
         "summary": "Sources, credits and the date the station list was last updated",
-        "description": "AC-46. The explanations on the page are client text.",
+        "description": "AC-46. The explanations on the page are client text. Open Charge Map is in `sources`, with `use` `leads`,\nonly while we hold a record of it (AC-130). Its records are in no other answer of this API (AC-131).\n",
         "responses": {
           "200": {
             "description": "OK",
@@ -904,7 +904,7 @@
                     {
                       "name": "Open Charge Map",
                       "use": "leads",
-                      "creditText": "[Wording to be confirmed]",
+                      "creditText": "Open Charge Map contributors",
                       "url": "https://openchargemap.org/",
                       "licenceName": "CC BY 4.0",
                       "licenceUrl": "https://creativecommons.org/licenses/by/4.0/"
@@ -2174,7 +2174,7 @@
                       "string",
                       "null"
                     ],
-                    "description": "As printed. Remove everything but digits and a leading + for the `tel` link."
+                    "description": "As printed. Always show and copy it exactly as sent. The `tel:` link is made like this:\n\n1. Trim it. If it then holds anything but digits, spaces, `.`, `-`, `(`, `)` and one `+` at the\n   start, or has a line break, there is no link.\n2. If it starts with `+`, take out every `(0)`, also with spaces inside the brackets. That 0 is\n   dialled only inside the country. Without a leading `+`, keep the 0.\n3. Keep the digits, and the `+` at the start.\n4. If the result starts with `+910`, take out that 0. No Indian number has a 0 after +91.\n5. With fewer than 3 or more than 15 digits there is no link.\n\nWithout a link, show the number as text, with Copy.\n\n| Printed | Link |\n|---|---|\n| `1800 000 0001` | `tel:18000000001` |\n| `+91 (0)79 1234 5678` | `tel:+917912345678` |\n| `+91 (079) 1234 5678` | `tel:+917912345678` |\n| `(0)79 1234 5678` | `tel:07912345678` |\n| `079-1234 5678` | `tel:07912345678` |\n| `1912` | `tel:1912` |\n| `1912 / 1800 000 0001` | none |\n"
                   },
                   "website": {
                     "type": [
@@ -2182,7 +2182,7 @@
                       "null"
                     ],
                     "format": "uri",
-                    "description": "Always http or https. Show it without the scheme."
+                    "description": "Always http or https. Link to the full address. Show and copy it without the scheme. Leave out a\nfinal `/` only when the path is just `/` and there is no query or fragment.\n"
                   }
                 }
               },
@@ -2520,7 +2520,7 @@
                     "leads",
                     "map_and_places"
                   ],
-                  "description": "`leads`: hints for visits, not shown to drivers."
+                  "description": "`leads`: say that the records are used only to choose which stations to visit, and are not shown (AC-130)."
                 },
                 "creditText": {
                   "type": "string"
