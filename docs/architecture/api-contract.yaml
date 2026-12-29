@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: EVMarg API
-  version: 1.0.0
+  version: 1.0.1
   description: |
     Frontend and backend are both built from this file. If something is missing or wrong, report it.
     Do not work around it. IDs such as AC-17 refer to docs/requirements/requirements.md.
@@ -451,7 +451,9 @@ paths:
       tags: [Site]
       operationId: getAboutData
       summary: Sources, credits and the date the station list was last updated
-      description: AC-46. The explanations on the page are client text.
+      description: |
+        AC-46. The explanations on the page are client text. Open Charge Map is in `sources`, with `use` `leads`,
+        only while we hold a record of it (AC-130). Its records are in no other answer of this API (AC-131).
       responses:
         '200':
           description: OK
@@ -464,7 +466,7 @@ paths:
                 placeListUrl: /data/places.csv
                 sources:
                   - { name: EVMarg station list, use: stations, creditText: 'Our own checks, and details given by operators with permission to publish', url: null, licenceName: null, licenceUrl: null }
-                  - { name: Open Charge Map, use: leads, creditText: '[Wording to be confirmed]', url: 'https://openchargemap.org/', licenceName: CC BY 4.0, licenceUrl: 'https://creativecommons.org/licenses/by/4.0/' }
+                  - { name: Open Charge Map, use: leads, creditText: Open Charge Map contributors, url: 'https://openchargemap.org/', licenceName: CC BY 4.0, licenceUrl: 'https://creativecommons.org/licenses/by/4.0/' }
                   - { name: OpenStreetMap, use: map_and_places, creditText: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', licenceName: ODbL 1.0, licenceUrl: 'https://opendatacommons.org/licenses/odbl/1-0/' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -917,8 +919,36 @@ components:
               properties:
                 slug: { $ref: '#/components/schemas/Slug' }
                 name: { type: string }
-                phone: { type: [string, 'null'], description: 'As printed. Remove everything but digits and a leading + for the `tel` link.' }
-                website: { type: [string, 'null'], format: uri, description: 'Always http or https. Show it without the scheme.' }
+                phone:
+                  type: [string, 'null']
+                  description: |
+                    As printed. Always show and copy it exactly as sent. The `tel:` link is made like this:
+
+                    1. Trim it. If it then holds anything but digits, spaces, `.`, `-`, `(`, `)` and one `+` at the
+                       start, or has a line break, there is no link.
+                    2. If it starts with `+`, take out every `(0)`, also with spaces inside the brackets. That 0 is
+                       dialled only inside the country. Without a leading `+`, keep the 0.
+                    3. Keep the digits, and the `+` at the start.
+                    4. If the result starts with `+910`, take out that 0. No Indian number has a 0 after +91.
+                    5. With fewer than 3 or more than 15 digits there is no link.
+
+                    Without a link, show the number as text, with Copy.
+
+                    | Printed | Link |
+                    |---|---|
+                    | `1800 000 0001` | `tel:18000000001` |
+                    | `+91 (0)79 1234 5678` | `tel:+917912345678` |
+                    | `+91 (079) 1234 5678` | `tel:+917912345678` |
+                    | `(0)79 1234 5678` | `tel:07912345678` |
+                    | `079-1234 5678` | `tel:07912345678` |
+                    | `1912` | `tel:1912` |
+                    | `1912 / 1800 000 0001` | none |
+                website:
+                  type: [string, 'null']
+                  format: uri
+                  description: |
+                    Always http or https. Link to the full address. Show and copy it without the scheme. Leave out a
+                    final `/` only when the path is just `/` and there is no query or fragment.
             - type: 'null'
         operator: { type: [string, 'null'], description: 'Null when not recorded or the same as the network. Then show nothing.' }
         connectors:
@@ -1022,7 +1052,7 @@ components:
             required: [name, use, creditText, url, licenceName, licenceUrl]
             properties:
               name: { type: string }
-              use: { type: string, enum: [stations, leads, map_and_places], description: "`leads`: hints for visits, not shown to drivers." }
+              use: { type: string, enum: [stations, leads, map_and_places], description: "`leads`: say that the records are used only to choose which stations to visit, and are not shown (AC-130)." }
               creditText: { type: string }
               url: { type: [string, 'null'], format: uri }
               licenceName: { type: [string, 'null'] }

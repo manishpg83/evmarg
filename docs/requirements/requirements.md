@@ -1,6 +1,6 @@
 # EVMarg: Requirements
 
-- **Version:** 1.1, 2026-12-23
+- **Version:** 1.2, 2026-12-29
 - **Status:** The approval record for each version is kept by the project's approval tool, not in this file. This version is approved only if that tool says so.
 - **Largest risk:** the product depends on people visiting stations before launch and regularly afterwards. Nobody has been named to do it (Q-20).
 
@@ -15,13 +15,15 @@
 | Coverage check | An area is Verified only if we find 70% of a separate check sample: 35 of 50 in the city, 14 of 20 on the highway. This can hold back launch even when the confirmed station targets are met | Q-16 |
 | What counts towards the targets | A network counts towards the 5 when it has 3 or more stations. The highway needs 3 networks. Stations must have been checked in the last 180 days | Q-16 |
 | Partly checked areas | Shown to drivers with a clear warning. Uncovered states are not listed by name | Q-23 |
-| Open Charge Map | Its records are leads for our own checks. They are credited and not shown to drivers. The data design can import its updates later | Q-25 |
+| Open Charge Map | The private visit list is now confirmed. Its records stay hidden from drivers unless you agree otherwise in writing | Q-25 |
 | Boundaries and later areas | The edges of the two launch areas in section 8.2, and the order of later areas in section 8.6 | Q-26 |
 | Data entry | A shared sheet and a checked import, with no admin screens. Someone technical runs each import | Q-11 |
 | Map supplier | The architect chooses it, once the budget in Q-7 is known | Q-13 |
 | Checking stations | Two people for every record, photos as evidence, recheck at 150 days, warning after 180, hidden after 365 | Q-15 |
 | Vehicles | Designed for cars. Scooter-only chargers are hidden at first | Q-14 |
 | Details of the five fixes added in 1.1 | The wording when we hold no contact for a network, and one contact kept per network (AC-64, BR-17). Finding notes of at most 120 characters, left out when they break the rules (BR-23). Where the contact email appears, reading it at least every 2 working days, and deleting messages after 12 months (BR-24). The wording for a searched place (AC-101, AC-102, AC-119) | Q-15 |
+| Type of an area, added in 1.2 | A map update cannot turn a city into a highway stretch, or the reverse, while the area is covered or has a coverage check (AC-108, BR-21) | Q-28 |
+| Details of the decisions added in 1.2 | How the Open Charge Map sync decides what is in Gujarat, what it flags and what it leaves out (BR-25). What counts as a changed station fact (BR-18). What happens to reasons and backups when personal text is removed (BR-23) | Q-29 |
 | Left out of the first release | Accounts, favourites, route planning, in-app fault reports, Hindi on launch day, Gujarati, advertising | Q-7, Q-8, Q-9, Q-10, Q-12, Q-24 |
 | Rules for later data feeds | Live status limits, and ChargeIndia only as an extra source | Q-17, Q-18 |
 | Other numbers | Success targets, speed, import limit, distances | Q-15 |
@@ -70,6 +72,8 @@ IDs are stable. A dropped item is listed as retired in section 13 and its number
 | Booking and payment | A later release |
 | Languages | English first, Hindi next |
 | Five fixes for version 1.1. The reply was "yes, make the fixes" | (1) The specialist's check of the connector table is due before station collection starts (BR-15). (2) Drivers see the network's phone number or website when we have it (AC-64). (3) Drivers see finding notes (AC-115). (4) A contact email address is shown for mistakes and removal requests (AC-117). (5) "You are" and "near you" are used only when the driver used their own location (AC-101, AC-102, AC-119). Details we chose are marked as proposed defaults |
+| Import and history rules for version 1.2, decided 2026-12-25 | (1) A row whose station facts changed while its review date did not is rejected, and the other rows are imported (BR-18, AC-32). (2) A maintainer can remove personal text from the change history and stored import reports (AC-35, BR-23). (3) A station check date or price date before 2020-01-01 is refused (BR-7, AC-32) |
+| Open Charge Map, decided 2026-12-29 | Build a sync for Gujarat, run by hand by a maintainer from the free public export. Its records are a private visit list, kept apart from our own list, not shown to drivers and never counted (US-22, BR-25). Showing them to drivers was not agreed (Q-25) |
 
 **Not stated by the client**
 
@@ -78,7 +82,7 @@ IDs are stable. A dropped item is listed as retired in section 13 and its number
 - The contact email address, and who reads it (Q-27).
 - Any budget for hosting, maps, travel or people's time (Q-7, Q-20). "Free" was said about data only.
 - Whether drivers should see areas that are only partly checked (Q-23).
-- How Open Charge Map should be used. The client suggested its API. Our proposal is Q-25.
+- Whether drivers should ever see Open Charge Map records. Only the private visit list is agreed (Q-25).
 
 The web app is designed for phones first and usable on desktop. Native Android and iOS apps are a possible later phase. The objective says "mobile application", so the web app is the first step towards it, not a replacement for it.
 
@@ -137,7 +141,7 @@ The web app is designed for phones first and usable on desktop. Native Android a
 | **Driver**: an electric car owner [C], not signed in [PD: Q-8] | Browse by state and area, search, filter, view stations, open directions, email us about a mistake | Change station data, save favourites, write reviews, book or pay |
 | **Collector** [PD: Q-15. Person open: Q-20] | Visit stations, record them in the collection sheet and upload photos to the evidence store | Publish a record, or approve their own record |
 | **Reviewer** [PD: Q-15. Person open: Q-20] | Approve or return a record after comparing it with the photos. Can work from anywhere | Approve a record they collected |
-| **Maintainer** with server access [PD: Q-11] | Run imports, hide stations, set whether a source is shown, manage network names and contacts, states, areas and coverage status, read reports and daily totals | See the identity or location history of any driver, because none is stored |
+| **Maintainer** with server access [PD: Q-11] | Run imports and the Open Charge Map sync, remove personal text from the change history, hide stations, set whether a source is shown, manage network names and contacts, states, areas and coverage status, read reports and daily totals | See the identity or location history of any driver, because none is stored |
 
 One person may hold two roles, but the collector and the reviewer of a record must be different people. Owners of electric two- and three-wheelers may use the site, but it is not designed for them (BR-15). Networks and fleet managers have no role in this release.
 
@@ -151,7 +155,7 @@ One person may hold two roles, but the collector and the reviewer of a record mu
 | Browsing by state and area, with the coverage status of each area | [C] state-wise and the three statuses. Details [PD: Q-23] |
 | Clear messages for drivers in uncovered parts of Gujarat and outside it | [PD: Q-23] |
 | Our own collected and verified station list | [C] free data. Method [PD: Q-15] |
-| Open Charge Map records as leads, not shown to drivers | [PD: Q-25] |
+| Open Charge Map records for Gujarat as a private visit list, not shown to drivers, from a sync run by hand | [C]. Details [PD: Q-29] |
 | Several networks in one search, with network name and network filter | [C] objective. Details [PD: Q-15] |
 | Web app, phone first and usable on desktop | [C] |
 | Search near current location or a named place | [C] |
@@ -169,7 +173,7 @@ One person may hold two roles, but the collector and the reviewer of a record mu
 |---|---|
 | Complete coverage of Gujarat on launch day | [C] staged launch |
 | Vadodara, Surat, Rajkot and other Gujarat cities. They follow in stages (section 8.6) | [C] staged launch. Order [PD: Q-26] |
-| Showing drivers stations that we have not checked | [PD: Q-25]. Rules if this ever changes: BR-22 |
+| Showing drivers stations that we have not checked | [C] for Open Charge Map. Other sources [PD: Q-25]. Rules if this ever changes: BR-22 |
 | Any second state | [C] Gujarat is first |
 | Paid station data | [C] |
 | Booking, payment and starting a charge | [C], a later release |
@@ -322,9 +326,9 @@ Unless a criterion says otherwise, test with the reference data in section 11. "
 **US-20. As a maintainer, I want to control which areas and sources are shown and what status they have, so that drivers are never told something is checked when it is not. [PD: Q-23]**
 
 - **AC-107** A maintainer can change an area's coverage status. The change is visible within 5 minutes, and who, when, the old status, the new status and the reason are recorded.
-- **AC-108** The system refuses "Partly covered" for an area with no valid, reviewed record, and refuses "Verified" unless the date and a passing result of its coverage check (section 8.5) are entered.
+- **AC-108** The system refuses "Partly covered" for an area with no valid, reviewed record, and refuses "Verified" unless the date and a passing result of its coverage check (section 8.5) are entered. A check counts only if the area had the same type, city area or highway stretch, when the check was recorded. A map update that would change the type of an area that is Verified or Partly covered, or that has a coverage check on record, is refused as a whole: it names the area and changes nothing, and its trial run says the same. [The two sentences on the type PD: Q-28]
 - **AC-109** Setting an area to "Not yet covered" hides all its stations within 5 minutes and deletes none of them.
-- **AC-110 [PD: Q-25]** An outside source is set to "Not shown" when it is first added. While it is "Not shown", its records can be listed by a maintainer as leads but appear on no page of the site and in no result, filter or number.
+- **AC-110 [C for Open Charge Map. Other sources PD: Q-25]** An outside source is set to "Not shown" when it is first added. While it is "Not shown", its records can be listed by a maintainer as leads but appear on no page of the site and in no result, filter or number.
 - **AC-112 [PD: Q-25]** The system refuses to set an outside source to "Shown" unless the date of the client's written agreement is entered. Every change of this setting records who, when, and the old and new setting.
 
 **US-8. As a maintainer, I want to import and correct station data, so that drivers can rely on it.**
@@ -334,13 +338,29 @@ Unless a criterion says otherwise, test with the reference data in section 11. "
 - **AC-86** A station missing from an import of our own list is not removed. It is listed in the report. It is removed only when its status in the list is set to Removed.
 - **AC-30** Running the same import file twice creates no additional stations.
 - **AC-31** Each import produces a report with its source, start and end time, and the number of stations added, changed, removed, rejected and flagged as possible duplicates.
-- **AC-32** A record that fails BR-7 is rejected and listed in the report with its source ID and the reason. The other records are still imported.
+- **AC-32** A record that fails BR-7 is rejected and listed in the report with its source ID and the reason. The other records are still imported. The trial run gives the same result. This includes a record whose station facts changed without a later review date (BR-18), and one with a station check date or price date before 2020-01-01. 2020-01-01 itself is accepted. [C]
 - **AC-87** A maintainer can hide a station without an import. It is no longer shown within 5 minutes and stays hidden after the next import, until a maintainer shows it again.
-- **AC-35** Each change to a station records who made it, when, the old value, the new value and the reason.
+- **AC-35** Each change to a station records who made it, when, the old value, the new value and the reason. A maintainer can remove personal text from the old and new values and from stored import reports (BR-23). Afterwards the removed text is found in neither, and who, when and why are still there. The removal is itself recorded with who, when and why, without the removed text. Anyone else is refused (FC-11). [C for the removal]
 - **AC-67** A maintainer can switch off one source by setting it to "Not shown" (BR-22). Within 5 minutes, stations and values that came only from it are no longer shown, and stations from other sources remain.
 - **AC-34 [Feed]** A maintainer's correction to a feed's record remains after the next import, until a maintainer removes it.
 - **AC-114** A maintainer can add, change or remove a network's phone number and website. The change is visible on all that network's stations within 5 minutes. The system refuses to save a contact without its source and the date it was seen (BR-17). [PD: Q-15]
 - **AC-116** If a finding note is longer than 120 characters, or contains an email address or 7 or more digits in a row (ignoring spaces and hyphens between them), the station is published without the note. The import report names the station and the reason. [PD: Q-15]
+
+**US-22. As a maintainer, I want to fetch Open Charge Map's records for Gujarat as a private visit list, so that collectors know where to look. [C. Details PD: Q-29]** "The sync" means this command. Its rules are in BR-25.
+
+- **AC-120** A maintainer can run the sync by hand at any time. It reads only Open Charge Map's free public export for India and works without an API key. Nothing else starts it, and no page or search of the site calls Open Charge Map. Anyone who is not a maintainer is refused (FC-11).
+- **AC-121** A trial run lists every record that would be added, changed, marked, rejected or flagged, and changes nothing. Saving is a separate step. It is refused if there was no trial run of the same export version, or if the held Open Charge Map records have changed since that trial run.
+- **AC-122** Only records from Open Charge Map's own contributors under CC BY 4.0 that count as Gujarat (BR-25) are saved. The report has the content in AC-31, the version and date of the export, and the number of records left out because of their provider.
+- **AC-123** Running the sync again on the same export adds no record and changes none. A record with the same Open Charge Map ID always updates the same held record.
+- **AC-124** If a record changed in the export, the held record is updated and the report gives its ID with the old and new values. If a held record is missing from the export, or no longer meets AC-122, it is kept, marked "No longer in the export" with the date of the run, and listed in the report. If it comes back, the mark is removed. The sync deletes nothing.
+- **AC-125** A record whose state field says Gujarat but whose coordinates are missing, not valid or outside Gujarat (BR-25) is not saved. Every report lists it with its ID, title, address and the reason, so that a person can look at it. Its coordinates are never corrected by the sync. If an earlier version is held, that version stays and is not marked as in AC-124.
+- **AC-126** A record with coordinates in Gujarat whose state field is empty, or is not the name of any Indian state or union territory, is saved and flagged "State to check". If the field names another state or union territory, the record is left out and counted in the report.
+- **AC-127** Likely duplicates (BR-25) are flagged in the report and in the visit list, each naming the other. All of them are kept as separate records. None is joined, changed or left out because of the flag.
+- **AC-128** A missing connector type or operator, or one that Open Charge Map itself lists as unknown, is saved and listed as "Not known". It is never worked out from the title, the power or another record. Example: a 160 kW record with no connector type is not listed as CCS2.
+- **AC-129** If the export cannot be downloaded completely, or holds no record that meets AC-122, nothing is changed and the maintainer sees the reason (FC-8). If one record in a complete export cannot be read, it is rejected as in AC-32 and any held version of it stays, without the mark in AC-124.
+- **AC-130** While we hold any Open Charge Map record, "About the data" (AC-46) names Open Charge Map with a link, names CC BY 4.0 with a link, and says that its records are used only to choose which stations to visit and are not shown.
+- **AC-131** After a sync is saved, apart from the credit in AC-130, every page, result, filter, number, daily total, area status and launch count is the same as before, and so is the date the station list was last updated. No own-list record has changed.
+- **AC-132** A maintainer can list the held records as leads (AC-110), each with its Open Charge Map ID, title, address, coordinates, operator, connectors, reported status, the date Open Charge Map last updated it, and its flags and marks. Contributors' names, comments, photos, phone numbers and email addresses in the export are not stored.
 
 **US-18. As the product owner, I want to add areas, states and feeds later without a rebuild, so that we can grow across India. [C aim]**
 
@@ -403,7 +423,7 @@ A maintainer can hide a station but does not change its status without a check.
 
 **BR-6 Corrections.** Our own list is corrected in the collection sheet and imported again after review. **[Feed]** A maintainer can correct name, address, coordinates, network, operator, connectors, power and status of a feed's record. A correction always takes priority over imported data.
 
-**BR-7 Valid record.** A record needs a source ID, valid coordinates inside an area we hold, and at least one connector entry (the type may be "Other"). Power must be blank, or above 0 and at most 1,000 kW. Our own list must also have every required field and meet BR-18. A record that fails any of this is not published and is counted as rejected. If an earlier version of that station is already published, that version stays. A valid record in a Not yet covered area is stored but not visible.
+**BR-7 Valid record.** A record needs a source ID, valid coordinates inside an area we hold, and at least one connector entry (the type may be "Other"). Power must be blank, or above 0 and at most 1,000 kW. Our own list must also have every required field and meet BR-18, and its station check date and any price date must be 2020-01-01 or later [C]. These two dates are also refused in any other way of saving them. Open Charge Map records follow BR-25 instead of the rules on areas and on our own list. A record that fails any of this is not published and is counted as rejected. If an earlier version of that station is already published, that version stays. A valid record in a Not yet covered area is stored but not visible.
 
 **BR-9 Import safety [PD: Q-15].** If an import would remove more than 20% of the stations held from that source, nothing from that import is applied and a maintainer is alerted.
 
@@ -473,9 +493,11 @@ The same list holds one public customer phone number and one website for each ne
 
 A lead, a map listing or a photo sent by a stranger is not verification.
 
+**Changed facts need a new review [C. Details PD: Q-29].** If a station's facts in an import differ from the ones we hold and the review date is not later than the one we hold, the record is rejected (AC-32). Station facts are all the fields in section 8.4 except state and area, collector, reviewer and review date. They are compared as they would be saved, so a new spelling that maps to the same network (BR-17) is not a change. A correction reviewed again on the same day as the earlier review is also rejected, and needs a review on a later day.
+
 **BR-19 States and areas [PD: Q-26].** Held as data, not written into program code.
 
-- A **state** has a name and a boundary. The boundary decides only which message a driver sees (AC-101 to AC-103).
+- A **state** has a name and a boundary. The boundary decides only which message a driver sees (AC-101 to AC-103) and, for Gujarat, which Open Charge Map records are kept (BR-25).
 - A **city area** has a name, a boundary and a reference point, which is its centre.
 - A **highway stretch** has a name, a road line, a boundary within 2 km of that line, and a reference point, which is its named starting end.
 - A station belongs to exactly one area. If boundaries overlap, a covered city area comes first, then a covered highway stretch, then any other area.
@@ -501,16 +523,17 @@ If any person reports that a station is wrong, a maintainer adds it to the reche
 
 - Verified does not mean complete. It means we found at least 70% of a sample, and that every station counted for the area was checked by us.
 - The coverage check is repeated every 6 months. If it fails, or more than 20% of the area's visible stations are older than 180 days (FC-17), the maintainer changes the area to Partly covered within 7 days.
+- **Type of an area [PD: Q-28].** A city area and a highway stretch have different coverage checks, so a check counts only for the type under which it was recorded. A map update cannot change the type of an area that is covered or has a coverage check on record (AC-108). A withdrawn check is not on record. The type can be changed only while the area is Not yet covered and has no check on record.
 - The number of stations shown for an area counts visible stations from our own list that are not "light vehicle only". Out of service stations are included. Unchecked records are not. The number of networks counts the networks of those stations, without "Network not known".
 
-**BR-22 Outside sources and unchecked records [PD: Q-25].**
+**BR-22 Outside sources and unchecked records [C for Open Charge Map as leads, not shown and never counted. The rest PD: Q-25].**
 
 - Every source has a display setting, "Shown" or "Not shown". Our own list starts as "Shown". Every outside source starts as "Not shown", and its records are then leads only.
 - No outside source is "Shown" at launch. Only a maintainer can change this, and only with the client's written agreement (AC-112).
 - Before an outside source is "Shown" on the live site, BR-10 must be met, a professional must have confirmed its terms, and the combining rules BR-12 and BR-13 must be built and tested.
 - If an unchecked record is ever shown, the driver sees "Not checked by EVMarg. Reported by [source]" (AC-111). It never counts towards an area's status, an area's or a network's number of stations, or a launch target.
 - When we check that station ourselves, our own record is made from our visit, not copied from the source. The label no longer applies to it.
-- **Open Charge Map.** Only records marked as coming from its own contributors under CC BY 4.0 are imported. Records it took from other providers are left out, because their terms differ. Imports run as occasional batches started by a maintainer. A driver's search never calls its API.
+- **Open Charge Map.** Only records marked as coming from its own contributors under CC BY 4.0 are imported. Records it took from other providers are left out, because their terms differ. Imports run as occasional batches started by a maintainer. A driver's search never calls its API. The sync follows BR-25.
 
 **BR-23 Finding notes [C that drivers see them, with no personal names or private phone numbers. Other details PD: Q-15].** A finding note helps a driver find the charger once at the site.
 
@@ -519,12 +542,30 @@ If any person reports that a station is wrong, a maintainer adds it to the reche
 - At most 120 characters, in English, shown as written and not translated.
 - The reviewer checks the note against this rule and removes what is not allowed. The import also checks length, long numbers and email addresses (AC-116), but it cannot recognise a person's name.
 - Only notes from our own list are shown. Comments in outside sources are never shown or stored (section 7).
+- **Personal text that got in by mistake [C. Details PD: Q-29].** In any station field, not only the note, the current value is corrected first (BR-6). A maintainer then removes the text from the old and new values in the station's change history and from stored import reports (AC-35). Who, when and why stay. If a reason itself holds the removed text, only that text is taken out of it. Copies in backups go when the backup expires.
 
 **BR-24 Contact email [C for the address being shown. Details PD: Q-15].**
 
 - It is only an email address. It is not a form, and the site stores nothing about the sender.
 - The messages are read at least every 2 working days by the person named in Q-27. No reply time is promised to drivers.
 - A report of a mistake is passed to a maintainer, who follows BR-20. A removal request follows FC-14.
+
+**BR-25 Open Charge Map sync [C for a sync run by hand, for Gujarat, from the free export, own contributors' CC BY 4.0 records only, kept apart and never shown or counted. Details PD: Q-29].**
+
+- **In Gujarat** means that the coordinates are inside the state boundary (BR-19). Until we hold an official boundary for Gujarat, a rough box is used: latitude 20.0 to 24.8, longitude 68.0 to 74.6. The box also covers parts of neighbouring states, so the state field is checked too.
+- **The state field says Gujarat** if it reads "Gujarat" or "GJ", in capital or small letters and ignoring spaces around it.
+
+| State field | Coordinates in Gujarat | Coordinates missing, not valid or elsewhere |
+|---|---|---|
+| Says Gujarat | Saved | Not saved, listed (AC-125) |
+| Empty, or not the name of any Indian state or union territory | Saved and flagged "State to check" (AC-126) | Left out |
+| Names another state or union territory | Left out and counted (AC-126) | Left out |
+
+- **Likely duplicates** are two Open Charge Map records within 50 m of each other, unless both have a known operator and the operators differ. An Open Charge Map record is also flagged "May already be in our own list" if it is within 200 m of an own-list station of the same network, or within 50 m of one where either network is not known.
+- BR-9 applies. Marking a record as "No longer in the export" counts as removing it.
+- A record may lie outside every area we hold. It still belongs to no area's numbers.
+- Open Charge Map is not a feed, so items marked [Feed] do not apply to it.
+- A station from the visit list becomes public only after our own check (BR-18, BR-22).
 
 ## 6. Failure cases
 
@@ -565,11 +606,11 @@ This section is not legal advice. Have an Indian professional confirm it.
 | Filter choices | Convenience | On the driver's own device, until the tab is closed |
 | Names of collector, reviewer and maintainer against a record or change | Audit | 24 months |
 | Evidence photos, which may catch people or number plates by accident | Proof of what was seen | Until the next approved check, then 12 months. Faces and plates are avoided when taking the photo. If caught, blur or retake before storing |
-| Contributors' names or comments in imported records, if there are any | Not needed | Not stored. The credit names the source, not the person |
+| Contributors' names, comments, photos, phone numbers or email addresses in imported records, if there are any | Not needed | Not stored. The credit names the source, not the person |
 | Operators' and site owners' contact details | Permissions and requests | Outside the product, in the client's own records |
 | Email addresses and messages of people who write to the contact address | To deal with a mistake or removal request | Outside the product, in the client's mailbox. Deleted 12 months after the matter is closed. The privacy page says so |
 
-Finding notes must hold no personal data (BR-23). Network phone numbers are public customer lines, not a person's number (BR-17).
+Finding notes must hold no personal data (BR-23). Personal text that gets into a station's history by mistake is removed by a maintainer (AC-35). Network phone numbers are public customer lines, not a person's number (BR-17).
 
 The map and place search suppliers will receive the driver's IP address and the area being viewed or searched. The privacy page must say so.
 
@@ -578,7 +619,7 @@ The map and place search suppliers will receive the driver's IP address and the 
 1. **Collecting facts.** Whether station facts seen in public or semi-public places may be recorded and published without the network's consent. Whether network apps' and websites' terms stop a person using them by hand to learn that a station exists, or to build the check samples in section 8.5. The same question applies to lists published by municipal corporations and state-owned fuel companies (section 8.3).
 2. **Being on site.** Permission to enter and photograph at malls, hotels, offices, fuel stations and expressway service areas. Fuel stations may also restrict phone use near pumps.
 3. **Map and survey rules.** The [2021 geospatial guidelines](https://dst.gov.in/sites/default/files/Final%20Approved%20Guidelines%20on%20Geospatial%20Data.pdf) are reported to let Indian entities collect and publish location data, subject to a list of sensitive features, and to limit foreign entities. Confirm how they apply to recording charger positions by phone, and to the legal entity that will own the list. They are also reported to make Survey of India boundaries the standard for political maps. This now also covers the **state boundary** we use for Gujarat. The map supplier must confirm in writing that its India map complies.
-4. **Open data licence duties.** See section 8.3. Mixing OpenStreetMap records into our own list may oblige us to share the combined list under the same licence. For Open Charge Map, confirm the credit wording, and that its contributors' records under CC BY 4.0 may be stored and shown beside our own, before any is shown to drivers.
+4. **Open data licence duties.** See section 8.3. Mixing OpenStreetMap records into our own list may oblige us to share the combined list under the same licence. For Open Charge Map, confirm the credit wording, and that its contributors' records under CC BY 4.0 may be stored and shown beside our own, before any is shown to drivers. The private visit list (BR-25) does not wait for this.
 5. **Privacy law.** The Digital Personal Data Protection Act 2023 and Rules 2025, including whether location use needs a notice or consent, and how it applies to photos and collectors' names. Published summaries say most duties start in mid-May 2027 but differ on the exact day ([Hogan Lovells](https://www.hoganlovells.com/en/publications/indias-digital-personal-data-protection-act-2023-brought-into-force-)).
 6. **Security logs.** The CERT-In directions of 2022 are reported to require system logs for 180 days within India ([Internet Society](https://www.internetsociety.org/resources/doc/2022/internet-impact-brief-india-cert-in-cybersecurity-directions-2022/)). One blog says the privacy rules add a one-year period.
 7. **Network names and logos.** Whether names may be shown as text without permission. No logo is used without written permission.
@@ -698,31 +739,38 @@ The later city numbers are the listing less Ather Grid, plus the city corporatio
 
 **Free open data does not solve this [Data check].** OpenStreetMap and Open Charge Map together hold at most 15% as many entries as India has fast car stations. Of a sample of 50 real stations they had 19, and none of the 12 on highways. One of those 12 was Shreenath Food Hub, near Vadodara. No Gujarat city was in that sample.
 
-**What Open Charge Map holds for Gujarat [Measured].** Counted from its [public export](https://github.com/openchargemap/ocm-export), India folder, last commit 2026-04-22, 1,872 records. Gujarat was selected by the state field, so a record with that field empty or misspelt would be missed.
+**What Open Charge Map holds for Gujarat [Measured].** Counted twice from its [public export](https://github.com/openchargemap/ocm-export), India folder: from the last commit of 2026-04-22, with 1,872 records, and on 2026-12-29 from the commit dated 2026-12-27, with 2,020 records. The December count was one run of a script, and no station was visited. Gujarat was selected by the state field, so a record with that field empty or misspelt would be missed. The December distance counts go by coordinates, whatever the state field says.
 
-| Measure | Records |
-|---|---|
-| In Gujarat | **32** |
-| Within 35 km of a point between Ahmedabad and Gandhinagar (23.08, 72.58) | 12 |
-| Within 15 km of Vadodara | 2 |
-| Within 20 km of Surat | 1 |
-| Within 15 km of Rajkot | 0 |
-| Name a charging network | 19 of 32. Around Ahmedabad and Gandhinagar, 8 of the 12 have an unknown operator |
-| List CCS2 | 27 of 32 |
-| Last verified in 2024 or earlier | 12 of 32 |
-| Marked operational | 31 of 32. This is what contributors reported, not our check |
-| From Open Charge Map contributors, marked CC BY 4.0 | 32 of 32 |
+| Measure | April 2026 | December 2026 |
+|---|---|---|
+| In Gujarat | 32 | **67** |
+| Within 35 km of a point between Ahmedabad and Gandhinagar (23.08, 72.58) | 12 | 40 |
+| Within 15 km of Vadodara | 2 | 2 |
+| Within 20 km of Surat | 1 | 4 |
+| Within 15 km of Rajkot | 0 | 0 |
+| Name a charging network (April), or have a known operator ID (December) | 19 of 32. Around Ahmedabad and Gandhinagar, 8 of the 12 have an unknown operator | 18 of 67 |
+| List CCS2 | 27 of 32 | 26 of 67 |
+| Last verified in 2024 or earlier | 12 of 32 | Not counted |
+| Marked operational. This is what contributors reported, not our check | 31 of 32 | 66 of 67 have status ID 50, and 1 has 100 |
+| From Open Charge Map contributors (data provider 1), marked CC BY 4.0 | 32 of 32 | 67 of 67 |
 
-So it cannot supply the launch. Even if all 12 records around Ahmedabad and Gandhinagar were right and inside our boundary, they would be a fifth of the 60 stations needed. They are still a useful free start for the visit list.
+**What the December count shows about quality [Measured]**
+
+- 37 of the 67 were created since May 2026. The titles of 34 of them start with "MobiLane", and those 34 were all created on 2026-08-05. 36 of the 37 give no connector type (type ID 0).
+- In a rough box around Gujarat, 2 more records have the state "GJ" and 2 have "Ahmedabad".
+- OCM-510821 is labelled Ahmedabad, but its coordinates, 23.7593, 53.3225, are far outside India. When its file was read on 2026-12-29, "Ahmedabad" was in the town field and the state field said "Gujarat".
+- OCM-502298 and OCM-502299 have the same title and coordinates.
+
+So it cannot supply the launch. Even if all 40 records around Ahmedabad and Gandhinagar were right and inside our boundary, they would be two thirds of the 60 stations needed, and none counts until we have checked it. They are still a useful free start for the visit list.
 
 Its [terms](https://openchargemap.org/about/terms) require credit to the data provider, including licence terms, where the end user can see it. They say that data imported from third-party providers is under different terms. The live API needs a free key, and its published description asks callers to avoid duplicate or excessive queries.
 
-**Proposed use [PD: Q-25].** The client suggested this API. We propose:
+**Agreed use [C, 2026-12-29].**
 
-1. Use the records as leads for our own visits. The public export is enough to start and needs no key.
+1. Use the records as leads for our own visits, fetched by a sync that a maintainer runs by hand (US-22, BR-25). It reads the public export, which needs no key.
 2. Credit Open Charge Map on the "About the data" page (AC-46), and on every page that shows its content, if that ever happens (AC-45).
-3. Show drivers none of its records at launch. BR-22 says what a driver would see if that changes.
-4. Keep the data design able to import its updates later (AC-90). Someone on the client's side would need to register for the free key at that point.
+3. Show drivers none of its records. Showing them needs the client's written agreement, a legal check and the rest of BR-22, which also says what a driver would see.
+4. Do not use the live API. On 2026-12-29 it answered 403, "You must specify an API key" [Measured].
 
 A July 2026 parliamentary reply is reported to list 52,718 public stations in India, of which 16,561 have a fast charger for cars ([summary](https://thatsmyev.com/news/india-public-ev-charging-stations-count-2026), [original, not readable by our tools](https://heavyindustries.gov.in/sites/default/files/2026-07/lsauq_453.pdf)) [Read, summary only]. The official figure for December 2025 was 29,151. Treat the total as uncertain.
 
@@ -738,11 +786,11 @@ A July 2026 parliamentary reply is reported to list 52,718 public stations in In
 | **Pulse Energy** ([API page](https://pulseenergy.io/ev-charging-api)) | Its pages claim from 10,000 to 50,000 locations and real-time data [Reported] | [Not found] | Request |
 | **ChargeIndia hub** ([site](https://chargeindia.com/)) | Claims over 40 networks and 25,000 stations, with live availability [Read] | Site content may not be reused without written permission [[Read](https://chargeindia.com/terms)]. **It runs a competing driver app** | Request last (Q-17) |
 | **Networks directly** | Their own stations, possibly live status | No open API or published joining terms were found for any major network. Not every site was checked | Request |
-| **OpenStreetMap** | 676 charging station entries in all of India, many for scooters. Only 10% state a connector type [Data check] | [Commercial use allowed](https://osmfoundation.org/wiki/Licence/Licence_and_Legal_FAQ) with [credit](https://www.openstreetmap.org/copyright). Combining it can bring a duty to share the result | Leads only, after legal advice |
-| **Open Charge Map** | 1,872 records for India and 32 for Gujarat in an April 2026 export [Measured]. No live status is relied on | CC BY 4.0 for its own contributors' records, with credit. [Different terms](https://openchargemap.org/about/terms) for records from other providers | **Leads now**, contributors' CC BY 4.0 records only (Q-25). Legal check before any is shown |
+| **OpenStreetMap** | 676 charging station entries in all of India, many for scooters. Only 10% state a connector type [Data check]. 6 in Gujarat, from Overpass on 2026-12-29 [Measured] | [Commercial use allowed](https://osmfoundation.org/wiki/Licence/Licence_and_Legal_FAQ) with [credit](https://www.openstreetmap.org/copyright). Combining it can bring a duty to share the result | Leads only, after legal advice |
+| **Open Charge Map** | 2,020 records for India and 67 for Gujarat in a December 2026 export, against 1,872 and 32 in April [Measured]. No live status is relied on | CC BY 4.0 for its own contributors' records, with credit. [Different terms](https://openchargemap.org/about/terms) for records from other providers | **Leads now**, contributors' CC BY 4.0 records only (BR-25). Legal check before any is shown |
 | **data.gov.in** | State or city totals only in the datasets found [Reported] | Government Open Data Licence, reported to allow commercial use with credit. Pages refused our reader | No |
 
-The data check suggested using Open Charge Map as the main source, in other cities. With 32 records, that does not fit Gujarat. Our own list stays the main source.
+The data check suggested using Open Charge Map as the main source, in other cities. With 67 unchecked records, over half of them with no connector type, that does not fit Gujarat. Our own list stays the main source.
 
 **Not used, because they cost money or their terms do not fit.** Mappls, TomTom and Eco-Movement are commercial. Google Places data [may not be used with a non-Google map, and its coordinates may be kept for at most 30 days](https://cloud.google.com/maps-platform/terms/maps-service-terms) [Read], so it cannot be the start of our own list.
 
@@ -759,7 +807,7 @@ The data check suggested using Open Charge Map as the main source, in other citi
 
 **Steps**
 
-1. **Find leads.** Allowed: what collectors see themselves, news and press releases, operators' replies, site owners, and Open Charge Map contributors' records under CC BY 4.0 (Q-25). These need legal advice first: OpenStreetMap, lists published by public bodies without a licence, and looking up a network's own app or website by hand to learn that a station exists. A lead carries no facts into the list.
+1. **Find leads.** Allowed: what collectors see themselves, news and press releases, operators' replies, site owners, and Open Charge Map contributors' records under CC BY 4.0, from the private visit list (US-22). These need legal advice first: OpenStreetMap, lists published by public bodies without a licence, and looking up a network's own app or website by hand to learn that a station exists. A lead carries no facts into the list.
 2. **Visit.** The collector records the fields below at the charger and takes the photos.
 3. **Review.** A different person compares every required field, and any network contact, with the photos, checks the finding note against BR-23, and approves or returns the record. Target: within 7 days of the visit.
 4. **Publish.** A maintainer runs the import.
@@ -849,6 +897,7 @@ After launch, a new area may be shown as Partly covered while it is being collec
 | AS-8 | Chargers' labels and signs show enough to fill in the required fields | More fields read "Not known", or operators must confirm them |
 | AS-9 | Free or low-cost map and place search is available at launch traffic, on terms that fit | Q-7 needs a budget, or the map must change |
 | AS-10 | A commercial listing is a fair guide to how much work each city is | The target and effort in section 8.2 change after the pilot |
+| AS-11 | Open Charge Map keeps its free public export, its file layout and the CC BY 4.0 licence for its contributors' records | The sync stops and changes nothing (AC-129), or must be changed. The visit list then relies on the other leads in section 8.4 |
 
 ## 10. Open questions and risks
 
@@ -861,7 +910,7 @@ Most expensive to get wrong first.
 | **Q-20**, open. Blocks the pilot, all collection and the public launch | Who will collect, review and recheck stations, where in Gujarat are they based, and how many hours a week can they give, for how long? Are they paid, and are fuel, tolls and nights away covered? | **No default for who.** For planning only: one collector living in Ahmedabad or Gandhinagar who reads Gujarati, and one reviewer anywhere. A 10-station pilot first. About 107 hours before launch, then about 5 hours a week | Without named people there is no data and no product |
 | **Q-7**, open. The budget blocks the architecture step. Legal advice blocks fieldwork, the coverage checks and the public launch | What can you spend each month on hosting, maps and place search, and will you pay for legal advice? How will the product earn money? | **No figure assumed.** Use free allowances where terms fit, and set a spending cap and alert. No advertising or paid placement | You said the data must be free, but not whether other costs may exist. Legal points 1 to 3 in section 7 come before fieldwork |
 | **Q-16** | The targets of 60, 8 and 5 are confirmed. Must we also find 70% of a separate check sample before launch, and what counts towards the targets? | Yes: 35 of 50 in the city and 14 of 20 on the highway. A network counts when it has 3 or more stations. The highway needs 3 networks. Stations must have been checked in the last 180 days. No single network is compulsory | Without the check, 60 stations could still miss most of the city. With it, launch may need more than 60 |
-| **Q-25** | May we use Open Charge Map as proposed? | Yes: leads for our own checks, credited, not shown to drivers, with later imports possible (section 8.3, BR-22) | Showing its records would add about 32 stations at once, but unchecked, and some may be wrong or closed. That would weaken the promise that listed stations are checked |
+| **Q-25**, narrowed. The use as leads is confirmed (2026-12-29) | Should drivers ever see Open Charge Map records? | No. If that changes, it needs your written agreement, a legal check and the rest of BR-22 | Showing its records would add up to 67 stations at once, but unchecked, and some may be wrong or closed. That would weaken the promise that listed stations are checked |
 | **Q-23** | Should drivers see areas we have only partly checked, and how should other states appear? | Show partly covered areas with a clear warning. Do not list uncovered states by name | Hiding them is safer but makes Gujarat look emptier. A list of 35 uncovered states would make the product look unfinished |
 | **Q-11** | How is data entered, and is a simple admin screen needed? | Shared sheet and checked import first. Add the screen on the triggers in section 8.4 | A screen adds build and security work. Without one, a technical person is needed for every import |
 | **Q-26** | Are the launch boundaries and the order of later areas right? | Boundaries as in section 8.2. Later order as in section 8.6: Vadodara and the Ahmedabad to Rajkot highway, then Surat, then Rajkot | The boundary decides which stations count towards launch. The later order can change at any time |
@@ -876,6 +925,8 @@ Most expensive to get wrong first.
 | **Q-8** | Do drivers need accounts and favourites? | No | Avoids holding personal data |
 | **Q-12** | Must Hindi be ready on launch day? | No. The release after launch, once a native speaker has checked it | English first and Hindi next is confirmed. Only the date is open |
 | **Q-15** | Are the other proposed rules and numbers acceptable: how a station is checked and rechecked, success targets, warnings, how long data is kept, 20% import limit, speed targets, and the details of network contacts, finding notes, the contact email and messages for a searched place (BR-17, BR-23, BR-24, AC-64, AC-101, AC-102, AC-119)? | Use those in this document | Easy to change before the build |
+| **Q-28** | May a map update change an area from a city to a highway stretch, or the reverse, once it is covered or has a coverage check? | No. It is refused, and a check counts only for the type it was made under (AC-108, BR-21) | Without this, an area could be shown as Verified by a check that does not meet its own rules. This must be settled before a real area is opened |
+| **Q-29** | Are the details we chose for the decisions of 2026-12-25 and 2026-12-29 right? They are in BR-18, BR-23, BR-25 and US-22 | Use those in this document. A record whose location is wrong is listed in the report but not saved. A record gone from the export is kept and marked. A rough box stands in until we hold an official boundary for Gujarat | Easy to change before the build. The box may let in a few records from neighbouring states, but only for a person to look at |
 
 ### 10.2 Main risks
 
@@ -968,6 +1019,9 @@ T2 and T4 show the out-of-date warning. T4 also reads "Not checked by EVMarg. Re
 | B6 | Open the home page | "Now covering parts of Test State", with Test City, and Test Highway marked partly covered |
 | B7 | Set Test Town to Partly covered, then browse it | T10 is shown with the AC-96 message |
 | B8 | Try to set Test Town to Verified with no check result | Refused (AC-108) |
+| B9 | Apply a map update that makes Test City a highway stretch and also renames Test Town | Refused, naming Test City. Neither area has changed (AC-108) |
+| B10 | Record a coverage check for Test Town, which stays Not yet covered, then apply a map update that makes it a highway stretch | Refused, naming Test Town (AC-108) |
+| B11 | Withdraw the check in B10, then apply the same map update | Applied. Test Town is a highway stretch, Not yet covered |
 
 **Outside source test (US-20, BR-22).** Each case starts from the reference data. Searches are from the main search point, 10 km, first setting.
 
@@ -977,6 +1031,24 @@ T2 and T4 show the out-of-date warning. T4 also reads "Not checked by EVMarg. Re
 | U2 | Add a new source F2 with one record in Test City: network N4, latitude 0.0300, CCS2 60 kW. Change no setting, then search | T1, T2, T8, T4, as before. N4 is not in the network filter |
 | U3 | After U2, try to set F2 to "Shown" with no agreement date | Refused (AC-112) |
 | U4 | After U2, set F2 to "Shown" with an agreement date, then search | T1, F2's record (3.3 km), T2, T8, T4. It reads "Not checked by EVMarg. Reported by F2". Test City still shows 5 stations and 2 networks |
+
+**Open Charge Map sync test (US-22, BR-25).** For this test, "Test State" takes the place of "Gujarat" in the state field and Test State's boundary takes the place of Gujarat's. The test export starts with 6 valid records, X-1 to X-6, all from data provider 1, with state "Test State", at latitudes 0.6000, 0.6100, 0.6200, 0.6300, 0.6400 and 0.6500. X-1 has no operator and one 160 kW connector with no type. Except in X1, X12 and X13, these 6 are already saved. Each case starts from that point.
+
+| Case | Export or action | Expected |
+|---|---|---|
+| X1 | Trial run, then save | The trial run lists 6 to add and saves nothing. After saving, 6 are held. X-1 lists operator "Not known", connector "Not known" and 160 kW. A 50 km search from latitude 0.6000 shows T9 and T5 only |
+| X2 | Run again on the same export | 0 added, 0 changed |
+| X3 | X-2 moves to latitude 0.6110 | 1 changed, with the old and new latitude. Still 6 held |
+| X4 | X-2 is missing | 6 held. X-2 is marked "No longer in the export" |
+| X5 | X-2 and X-3 are missing | Nothing is applied, because 2 of 6 is more than 20% (BR-9) |
+| X6 | A new record with data provider 2 | Not saved. Counted in the report |
+| X7 | A new record, state "Test State", longitude 53.0000 | Not saved. Listed with its ID, title, address and reason |
+| X8 | A new record at latitude 0.6600 with an empty state field | Saved and flagged "State to check" |
+| X9 | A new record at latitude 0.6600 with state "Maharashtra" | Not saved. Counted in the report |
+| X10 | A new record with the same title and position as X-3 | Saved. Both are flagged, each naming the other |
+| X11 | A new record at T1's position with no operator | Saved and flagged "May already be in our own list". T1 has not changed |
+| X12 | The download stops half way | Nothing is held. The maintainer sees the reason |
+| X13 | A person who is not a maintainer runs the sync | Refused, and the attempt is logged (FC-11) |
 
 **Location test (US-17).** First-setting filters. O1 to O7 use "Use my location". O8 and O9 choose a test place by name.
 
@@ -1029,6 +1101,12 @@ O2, O3 and O6 read "You are outside the areas we cover", and O4 reads "There may
 | V13 | Checked 366 days ago | Not visible |
 | V14 | T1 is left out of the next import file | T1 stays visible and is listed in the report |
 | V15 | Latitude 0.3000, in Test Highway, with no direction | Not published. The missing field is named |
+| V16 | T1 with its CCS2 power changed to 60 kW and the same review date, in a file with one other valid new record | T1 is rejected, with its ID and the reason, and still shows 50 kW. The other record is imported |
+| V17 | As V16, with a later review date for T1 | T1 shows 60 kW |
+| V18 | Date checked 2019-12-31, in a file with one other valid new record | Rejected, with its ID and the reason, in the trial run too. The other record is imported |
+| V19 | Date checked 2020-01-01 | Accepted. Not visible, because it was checked more than 365 days ago (BR-20) |
+| V20 | Price date 2019-12-31, and in another record 2020-01-01 | The first is rejected with the reason. The second is published |
+| V21 | T1's note was "Ask Test Person" and has been corrected. A maintainer removes "Test Person" from the history and the stored reports | "Test Person" is found in neither. Who, when and why are still there for each change, and the removal is recorded without the name. Anyone else is refused |
 
 **Growth test (AC-88, AC-90, AC-104).** Add Test State 2: latitude 4.9000 to 5.3000, longitude -0.5000 to 0.5000. Its only area is Test City 2, Verified: latitude 5.0000 to 5.2000, longitude -0.0500 to 0.0500, reference point latitude 5.1000, with one station of network N1 at latitude 5.1100. A 10 km search from latitude 5.1000 returns that station only (1.1 km). A 10 km search from latitude 0.0000 returns the same as before. "Browse by state" lists both states. The home page reads "Now covering parts of Test State and parts of Test State 2" (AC-99).
 
@@ -1057,7 +1135,7 @@ O2, O3 and O6 read "You are outside the areas we cover", and O4 reads "There may
 - The number of public **car** charging stations in Gujarat, in any of its cities, or on any highway. No official city count of any kind was found.
 - The number of electric **cars** in any Gujarat city, or on the road in the state. The state's new car registrations come from two websites that read the national register, not from the register itself.
 - Car traffic on any Gujarat highway, and whether NE-1 has any working car charger along it.
-- Whether the 32 Open Charge Map records for Gujarat are right. None was visited, and the counts in section 8.3 were made once.
+- Whether the 67 Open Charge Map records for Gujarat are right, including the 34 "MobiLane" records created on one day. None was visited, and each count in section 8.3 was made once.
 - Whether the listing used to size the work is accurate. It is a competitor's, and it misses stations.
 - The effort for each city station and highway trip. All are assumptions.
 - Whether site owners will allow visits and photos.
@@ -1082,6 +1160,7 @@ O2, O3 and O6 read "You are outside the areas we cover", and O4 reads "There may
 | 0.4 | 2026-12-23 | Client chose a state-wise finder with Gujarat first. Added browsing by state and area, coverage status, highway stretches and messages for uncovered places. Replaced the city shortlist and the Hyderabad recommendation with Gujarat evidence, a starting area, new targets and effort. Used the completed data check. Closed Q-19, added Q-21 to Q-24 |
 | 1.0, for approval | 2026-12-23 | Recorded the client's agreement to the starting area, staged launch, first highway and launch targets. Closed Q-21 and Q-22 and narrowed Q-16. Added the Open Charge Map counts and proposed use, the approval section, and rules for unchecked records. Consistency pass over the whole document |
 | 1.1 | 2026-12-23 | Five fixes agreed by the client after 1.0 was approved: connector table check due before station collection, network contact shown to drivers, finding notes shown to drivers, contact email address, and corrected wording for a searched place. Details we chose are proposed defaults under Q-15. Added Q-27. The status line now points to the approval tool |
+| 1.2 | 2026-12-29 | Recorded the client's decisions of 2026-12-25 (changed facts need a new review date, personal text can be removed from the history, no check or price date before 2020-01-01) and of 2026-12-29 (Open Charge Map sync for Gujarat as a private visit list). Narrowed Q-25. Added the December counts to section 8.3. Proposed a rule on the type of an area (Q-28). Details we chose are proposed defaults under Q-29 |
 
 **Retired IDs**
 
@@ -1115,6 +1194,8 @@ O2, O3 and O6 read "You are outside the areas we cover", and O4 reads "There may
 
 **New in 1.1:** US-21, AC-113 to AC-119, BR-23, BR-24, Q-27. No ID was retired in 1.1.
 
+**New in 1.2:** US-22, AC-120 to AC-132, BR-25, AS-11, Q-28, Q-29. No ID was retired in 1.2.
+
 **Same ID, wording changed in 0.2:** AC-2, AC-6, AC-17, AC-18, AC-21, AC-29, AC-31, AC-35, AC-41, AC-45, AC-46, BR-3 to BR-7, BR-9 to BR-11, FC-2, FC-3, FC-5, FC-8, FC-9, SM-2, SM-3.
 
 **Same ID, wording changed in 0.3:** AC-20, AC-21, AC-24, AC-31, AC-34, AC-35, AC-46, AC-47, AC-48, AC-54, AC-55, AC-64, BR-2 to BR-7, BR-10, BR-13 to BR-16, FC-2 to FC-5, FC-8, FC-9, FC-11, FC-14, SM-1, SM-2, AS-4, Q-1, Q-2, Q-7, Q-9 to Q-18.
@@ -1124,5 +1205,7 @@ O2, O3 and O6 read "You are outside the areas we cover", and O4 reads "There may
 **Same ID, wording changed in 1.0:** US-20, AC-9, AC-17, AC-21, AC-24, AC-36, AC-39, AC-46, AC-54, AC-67, AC-77, AC-78, AC-91, AC-94, AC-96, AC-97, AC-99, AC-103, AC-108, BR-5, BR-7, BR-10, BR-20, BR-21, FC-12, SM-3, SM-7, AS-5, Q-7, Q-15, Q-16, Q-20.
 
 **Same ID, wording changed in 1.1:** AC-64, AC-101, AC-102, BR-15, BR-16, BR-17, BR-20, FC-2, FC-14, FC-18, Q-10, Q-15.
+
+**Same ID, wording changed in 1.2:** AC-32, AC-35, AC-108, AC-110 (mark only), BR-7, BR-18, BR-19, BR-21, BR-22, BR-23, Q-25.
 
 **Marked [Feed] in 0.3:** AC-34, AC-56, AC-58 to AC-60, AC-62, AC-63, AC-65, BR-12, BR-13, FC-9, FC-13, FC-15.
