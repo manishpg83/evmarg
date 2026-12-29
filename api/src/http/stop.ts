@@ -1,5 +1,5 @@
-import { once } from 'node:events';
 import type { ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 
 /**
@@ -28,29 +28,51 @@ export function endInTime(
   app: FastifyInstance,
   steps: { endQueries: () => void; finishTotals: (limitMs: number) => Promise<void> },
 ): void {
-  const open = new Set<ServerResponse>();
+  /** The answers of each open connection that are not finished, in the order of their requests. */
+  const open = new Map<Socket, Set<ServerResponse>>();
+  /** The answer after which each connection closes. Only set while the API stops. */
+  const last = new Map<Socket, ServerResponse>();
   const timers: NodeJS.Timeout[] = [];
   let started: number | undefined;
 
-  /** Closes the connection after this answer. Earlier answers on it must then leave it open. */
-  const closeAfter = (response: ServerResponse): void => {
-    for (const other of open) {
-      if (other.req.socket === response.req.socket && !other.headersSent) {
-        other.removeHeader('Connection');
-      }
-    }
+  /**
+   * Closes the connection after this answer. The one before it must then leave it open. There can be
+   * thousands on a connection, so this does not go through them.
+   */
+  const closeAfter = (socket: Socket, response: ServerResponse): void => {
+    const before = last.get(socket);
+    if (before && !before.headersSent) before.removeHeader('Connection');
     if (!response.headersSent) response.setHeader('Connection', 'close');
+    last.set(socket, response);
   };
+
+  const answersOf = (socket: Socket): Set<ServerResponse> => {
+    const known = open.get(socket);
+    if (known) return known;
+    const answers = new Set<ServerResponse>();
+    open.set(socket, answers);
+    // When the driver goes away, Node 24.11 gives no 'close' for answers that wait behind another.
+    socket.once('close', () => {
+      open.delete(socket);
+      last.delete(socket);
+    });
+    return answers;
+  };
+
   // Before Fastify's own listener, which answers some requests at once.
-  app.server.prependListener('request', (_request, response: ServerResponse) => {
-    if (started !== undefined) closeAfter(response);
-    open.add(response);
-    response.once('close', () => open.delete(response));
+  app.server.prependListener('request', ({ socket }, response: ServerResponse) => {
+    if (started !== undefined) closeAfter(socket, response);
+    const answers = answersOf(socket);
+    answers.add(response);
+    response.once('close', () => answers.delete(response));
   });
 
   app.addHook('preClose', async () => {
     started = performance.now();
-    open.forEach(closeAfter);
+    // In order, so that only the last answer of each connection closes it.
+    for (const [socket, answers] of open) {
+      for (const response of answers) closeAfter(socket, response);
+    }
     timers.push(
       setTimeout(steps.endQueries, stopTimes.queries),
       setTimeout(() => app.server.closeAllConnections(), stopTimes.connections),
@@ -58,9 +80,14 @@ export function endInTime(
     // Node takes a connection for idle once its answer has ended, and would cut off what has not
     // been sent yet. That can be much when the driver has a slow connection.
     for (;;) {
-      const sending = [...open].filter((one) => one.writableEnded && !one.writableFinished);
+      const sending: Promise<void>[] = [];
+      for (const [socket, answers] of open) {
+        // Answers are sent in order, so the last one that is ready stands for those before it.
+        const ready = [...answers].findLast((one) => one.writableEnded && !one.writableFinished);
+        if (ready) sending.push(gone(socket, ready));
+      }
       if (sending.length === 0) return;
-      await Promise.all(sending.map((response) => once(response, 'close')));
+      await Promise.all(sending);
     }
   });
 
@@ -69,5 +96,21 @@ export function endInTime(
     timers.forEach(clearTimeout);
     const used = started === undefined ? 0 : performance.now() - started;
     await steps.finishTotals(Math.max(0, stopTimes.totals - used));
+  });
+}
+
+/**
+ * Waits until the answer is sent, or its connection has closed. That also ends the wait when the
+ * time for connections is over, because all are then closed.
+ */
+function gone(socket: Socket, response: ServerResponse): Promise<void> {
+  return new Promise((done) => {
+    const end = () => {
+      socket.off('close', end);
+      response.off('close', end);
+      done();
+    };
+    socket.once('close', end);
+    response.once('close', end);
   });
 }

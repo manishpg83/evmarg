@@ -21,21 +21,29 @@ finish() {
 }
 trap finish EXIT
 umask 077
-# No backup takes a day, so these are not being written now.
-find "$BACKUPS" -maxdepth 1 -name 'evmarg-*.dump.partial' -mmin +$((24 * 60)) -delete
 
 as_postgres pg_dump --format=custom --dbname="$DATABASE" >"$file.partial"
 # Reads the whole dump, not only its list of contents.
 as_postgres pg_restore --file=- <"$file.partial" >/dev/null
 sync "$file.partial"
 mv "$file.partial" "$file"
-problem='The backup was made, but old copies of the data could not be deleted.'
-find "$BACKUPS" -maxdepth 1 -name 'evmarg-*.dump' -mmin +$((14 * 24 * 60)) -delete
+
+# From here on the backup is safe. An old copy that cannot be deleted is reported, but it must not make
+# this backup, and the release that waits for it, fail.
+problem='The backup was made, but the script ended early.'
+deleted=yes
+find "$BACKUPS" -maxdepth 1 -name 'evmarg-*.dump' -mmin +$((14 * 24 * 60)) -delete || deleted=no
+# No backup takes a day, so these are not being written now.
+find "$BACKUPS" -maxdepth 1 -name 'evmarg-*.dump.partial' -mmin +$((24 * 60)) -delete || deleted=no
 if [[ $reason == nightly ]]; then
   # While a release or restore holds the lock, this waits until the next night.
-  if try_lock; then drop_restore_copies; fi
+  if try_lock; then drop_restore_copies || deleted=no; fi
   exec 9>&-
 fi
 
-report backup ok "Backup made, $(stat -c %s "$file") bytes."
+if [[ $deleted == yes ]]; then
+  report backup ok "Backup made, $(stat -c %s "$file") bytes."
+else
+  report backup problem 'The backup was made, but old copies of the data could not be deleted.'
+fi
 say "$file"

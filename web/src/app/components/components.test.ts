@@ -174,6 +174,21 @@ test.each([
   },
 );
 
+test.each([
+  ['the address', [], 'contact@evmarg.example'],
+  ['the placeholder', ['no-email'], '[CONTACT EMAIL NOT YET SUPPLIED]'],
+] as [string, Scenario[], string][])(
+  '%s of ContactEmail does not take the keyboard when a page is opened',
+  async (_what, mock, words) => {
+    const page = defineComponent(() => () => h('p', [h(ContactEmail)]));
+    const { part } = await openPart(page, { mock });
+    expect(document.activeElement).toBe(document.body);
+    await vi.waitFor(() => expect(part.text()).toBe(words));
+    await flushPromises();
+    expect(document.activeElement).toBe(document.body);
+  },
+);
+
 test('"Try again" for the email address leaves the keyboard where the driver has moved it', async () => {
   const page = defineComponent(() => () => h('p', [h('input'), h(ContactEmail)]));
   const { part } = await openPart(page, { mock: ['server-error'] });

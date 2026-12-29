@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { ESLint } from 'eslint';
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 
 // QA, T1: text that a visitor would see but that the first version of the rule let through (AC-44).
 const cwd = resolve(import.meta.dirname, '../..');
@@ -18,6 +18,12 @@ async function isReported(template: string, script = ''): Promise<boolean> {
     ),
   );
 }
+
+// The first check loads the plugins, which is slow on a busy computer. It has its own limit here, so
+// that the first test is not stopped for it.
+beforeAll(async () => {
+  await isReported('<p />');
+}, 300_000);
 
 test.each([
   ['the label of a submit button', '<input type="submit" value="Search" />'],
@@ -45,4 +51,8 @@ test.each([
   ['an SVG path', "const a = 'M10 20 L30 40';"],
 ])('accepts %s in the script', async (_name, script) => {
   expect(await isReported('<p :data-a="a" />', script)).toBe(false);
+});
+
+test('accepts a translation key that looks like text', async () => {
+  expect(await isReported("<p>{{ t('Yes') }}</p>")).toBe(false);
 });

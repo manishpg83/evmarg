@@ -1,4 +1,6 @@
 // Help for the tests of this folder. Not part of the API.
+import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import addFormats from 'ajv-formats';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import type { Pool } from 'pg';
@@ -134,4 +136,47 @@ export async function createApiRolePool(
       for (const role of made) await owner.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
     },
   };
+}
+
+/**
+ * For node --import, before the started API. Windows cannot send SIGTERM, so the process gives it to
+ * itself when it gets a message. Its last line says how long after the sending of it the API ended.
+ */
+export const stopOnMessage = `data:text/javascript,${encodeURIComponent(`
+  import { writeSync } from 'node:fs';
+  process.once('message', (sentAt) => {
+    const late = Date.now() - sentAt;
+    const started = performance.now();
+    process.once('exit', () => {
+      const took = late + Math.round(performance.now() - started);
+      writeSync(1, JSON.stringify({ stop: { took } }) + '\\n');
+    });
+    process.disconnect();
+    process.emit('SIGTERM');
+  });
+`)}`;
+
+export interface Stopped {
+  code: number | null;
+  /**
+   * From the signal to the end, in milliseconds, as the API's own process measured it. It includes
+   * the time in which the API was too busy to see the signal.
+   */
+  took: number;
+  /** The same as this program saw it. On a busy computer it notices the end late. */
+  seen: number;
+}
+
+/** Stops an API that was started with stopOnMessage. Its output is complete afterwards. */
+export async function stopServer(server: ChildProcess, output: () => string): Promise<Stopped> {
+  const started = performance.now();
+  // Not 'exit': the last lines can still be on their way then.
+  const ended = once(server, 'close');
+  server.send(Date.now());
+  const [code] = (await ended) as [number | null];
+  const seen = Math.round(performance.now() - started);
+  const line = /^\{"stop":.*$/m.exec(output())?.[0];
+  if (!line) throw new Error(`The API ended with ${code} and did not say when:\n${output()}`);
+  const { stop } = JSON.parse(line) as { stop: { took: number } };
+  return { code, took: stop.took, seen };
 }

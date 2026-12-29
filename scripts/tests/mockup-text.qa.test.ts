@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ESLint } from 'eslint';
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 
 // QA, T1: tries the lint rule of AC-44 on the real wording of the approved mockups, and on page code
 // that keeps its text in the translation files.
@@ -16,6 +16,12 @@ async function reportedLines(code: string): Promise<Set<number>> {
   const found = result?.messages.filter(({ ruleId }) => ruleId === 'evmarg/no-text-in-components');
   return new Set(found?.map(({ line }) => line));
 }
+
+// The first check loads the plugins, which is slow on a busy computer. It has its own limit here, so
+// that the first test is not stopped for it.
+beforeAll(async () => {
+  await reportedLines('<template>\n<p />\n</template>\n');
+}, 300_000);
 
 function mockupTexts(): string[] {
   const folder = resolve(cwd, 'docs/design/mockups');

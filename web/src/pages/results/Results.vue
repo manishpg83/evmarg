@@ -16,6 +16,7 @@ import { useList } from '../home/list.ts';
 import { useOffline } from './connection.ts';
 import FilterPanel from './FilterPanel.vue';
 import NotCovered from './NotCovered.vue';
+import { useListPosition } from './position.ts';
 import ResultNotes from './ResultNotes.vue';
 import { filters, firstFilters, useSearch } from './search.ts';
 import SearchControls from './SearchControls.vue';
@@ -29,6 +30,8 @@ const { t } = useI18n();
 const { either } = useList();
 const heading = useTemplateRef('heading');
 const panel = useTemplateRef('panel');
+const pane = useTemplateRef('pane');
+const list = useTemplateRef('list');
 
 const isArea = state !== undefined && area !== undefined;
 // The router opens /search only when there is one. A later search must not change this page.
@@ -131,10 +134,12 @@ const placeNotFound = computed(() => {
 });
 
 const mapState = ref<MapState>('waiting');
-watch([mapState, siteError], ([now, failed]) => {
+watch([mapState, siteError], ([now, failed], [before]) => {
   if (failed) visit.noMap = 'no-settings';
   else if (now === 'failed' || now === 'off') visit.noMap = now;
   else if (now === 'ready') visit.noMap = undefined;
+  // It is being tried again, out of sight, and tells when that fails too.
+  else if (now === 'waiting' && before === 'loading') visit.noMap = undefined;
 });
 /**
  * After Back the message and its button are there from the start, until the map works. If they came
@@ -150,6 +155,12 @@ const noSettings = computed(
 );
 const point = computed<SearchPoint | null>(() =>
   from?.kind === 'device' ? { lat: from.lat, lon: from.lon } : (result.value?.centre ?? null),
+);
+
+useListPosition(
+  { pane: () => pane.value, list: () => list.value?.$el as HTMLElement | undefined },
+  visit,
+  () => updating.value,
 );
 
 const wider = computed(() => (isArea ? undefined : radii.find((km) => km > visit.radius)));
@@ -177,7 +188,7 @@ watch(
       class="results"
       :class="{ alone: instead, map: visit.view === 'map', empty: !stations.length }"
     >
-      <div class="pane">
+      <div ref="pane" class="pane">
         <div class="head">
           <h1 ref="heading" tabindex="-1">{{ title }}</h1>
           <RouterLink v-if="!instead" :to="{ name: 'home' }" class="new">{{
@@ -250,7 +261,7 @@ watch(
             </div>
             <template v-if="stations.length">
               <p class="small muted order">{{ measured }}</p>
-              <StationList v-model:shown="visit.shown" :result="result!" class="list" />
+              <StationList ref="list" v-model:shown="visit.shown" :result="result!" class="list" />
             </template>
             <!-- The map has its own message. In map view the blocks would push it off the screen. -->
             <LoadingBlocks

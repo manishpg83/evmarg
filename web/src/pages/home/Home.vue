@@ -63,6 +63,7 @@ async function locateAgain(): Promise<void> {
   await keepFocus(() => document.querySelector<HTMLElement>(useButton));
 }
 async function searchAgain(): Promise<void> {
+  cancel();
   if (await search()) await keepFocus(() => field.value);
 }
 
@@ -76,6 +77,8 @@ function type(event: Event): void {
 }
 
 async function submit(): Promise<void> {
+  // The later press wins, also when the driver still has to choose or type more.
+  cancel();
   tooShort.value = !longEnough.value;
   if (tooShort.value) return;
   const mine = ++pressed;

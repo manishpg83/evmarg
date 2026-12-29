@@ -29,10 +29,11 @@ take_lock
 drop_restore_copies || fail 'the copy that an earlier restore left behind could not be deleted.'
 
 drop_fresh() {
-  local name
+  local name code=0
   for name in "$fresh" "$empty"; do
-    PGOPTIONS='-c client_min_messages=warning' as_postgres dropdb --if-exists "$name"
+    PGOPTIONS='-c client_min_messages=warning' as_postgres dropdb --if-exists "$name" || code=1
   done
+  return "$code"
 }
 trap drop_fresh EXIT
 
@@ -74,12 +75,14 @@ wanted=$(tables "$empty")
 held=$(tables "$fresh")
 missing=$(comm -23 <(echo "$wanted") <(echo "$held") | paste -sd ' ')
 [[ -z $missing ]] || fail "the dump is not complete. Nothing was changed. Missing tables: $missing."
-as_postgres dropdb "$empty"
+as_postgres dropdb "$empty" || fail "$empty could not be deleted. Nothing was changed."
 
 say 'Stopping the API and changing over.'
 systemctl stop evmarg-api
 if ! sql postgres "BEGIN; ALTER DATABASE $DATABASE RENAME TO $old;
-    ALTER DATABASE $fresh RENAME TO $DATABASE; COMMIT"; then
+    ALTER DATABASE $fresh RENAME TO $DATABASE;
+    COMMENT ON DATABASE $DATABASE IS 'THE LIVE DATA HAS NOT PASSED ITS CHECK since a restore put it there. '
+      'The data from before is in $old. See \"Backup and restore\" in ops/README.md.'; COMMIT"; then
   systemctl start evmarg-api
   fail 'something else is using the database. Nothing was changed.'
 fi
@@ -91,8 +94,9 @@ if ! healthy; then
   for ((i = 0; i < 30; i++)); do
     if sql postgres "BEGIN; ALTER DATABASE $DATABASE RENAME TO $fresh;
       ALTER DATABASE $old RENAME TO $DATABASE; COMMIT"; then
+      say 'The earlier database is back.'
       systemctl start evmarg-api
-      drop_fresh
+      drop_fresh || say "The restored copy, $fresh, could not be deleted. The next nightly backup tries again."
       wait_for_api || say 'The API does not answer with the earlier database either.'
       fail 'the site did not pass its check with the restored data, so the earlier database is back.'
     fi
@@ -101,5 +105,6 @@ if ! healthy; then
   systemctl start evmarg-api
   fail "the site is NOT HEALTHY with the restored data, and the earlier database, $old, could not be put back."
 fi
+data_is_checked
 say "Restored and healthy. The earlier database is kept as $old. When it is no longer needed:"
 say "  sudo -u postgres dropdb $old"

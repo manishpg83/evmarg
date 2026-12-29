@@ -45,7 +45,8 @@ stop_with_state() { # <exit code of ssh> <staging|production> [commit that was s
   state=$(ssh -o ConnectTimeout=15 "$server" 'echo "$(systemctl is-active evmarg-change)" \
     "$(basename "$(readlink /srv/evmarg/current || echo nothing)")"
     ls '"$script /srv/evmarg/releases/${3:-none}/ops/bin/release.sh"' 2>/dev/null | head -n 1') ||
-    stop "$2 does not answer, so it is not known what it runs. A change that had begun goes on there." \
+    stop "$2 does not answer, so it is not known what it runs. A change that had begun goes on there," \
+      "unless the server itself was stopped or restarted: then check that the site was not left halfway." \
       "$see $script status"
   script=$(sed -n 2p <<<"$state")
   state=$(head -n 1 <<<"$state")
@@ -54,8 +55,11 @@ stop_with_state() { # <exit code of ssh> <staging|production> [commit that was s
   if ((code == 76)); then
     stop "yours did not start, because another release, rollback or restore was running on $2. $see"
   fi
-  if [[ $state =~ ^(active|activating|deactivating) ]]; then
+  if [[ $state =~ ^(active|activating) ]]; then
     stop "a change is running on $2 now. It needs nobody: it ends healthy, or goes back by itself. $see"
+  fi
+  if [[ $state == deactivating* ]]; then
+    stop "a change on $2 is ending, or somebody is stopping it. Its result is not known yet. $see"
   fi
   # 255: the connection was lost. Others above 128: a signal ended ssh here. 75: Ctrl+C (ops/lib.sh). The
   # change may have ended well since then.

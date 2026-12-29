@@ -13,26 +13,41 @@ export interface Visit {
   view: 'list' | 'map';
   /** How many stations the list shows */
   shown: number;
-  /** Why there was no map, until it works again */
+  /** Why there was no map, until it works or is tried again */
   noMap?: 'failed' | 'off' | 'no-settings';
+  /** Where the list started, in pixels below the top of the page. Not kept while scrolled to the top */
+  listStart?: number;
+  /** Tells one loading of the site from another */
+  loadedAt: number;
 }
 
 /**
  * What this page has to remember when the driver comes back to it. It is kept in the entry of the
- * browser's history, so a new search starts with the first settings. It holds no position or place.
+ * browser's history, so a new search starts with the first settings. It holds no place, and not where
+ * the driver is.
  */
 export function useVisit(): Visit {
   const { history } = useRouter().options;
+  const kept = history.state.results as Partial<Visit> | undefined;
+  const loadedAt = performance.timeOrigin;
   const visit = reactive<Visit>({
     counted: false,
     radius: 10,
     view: 'list',
     shown: pageSize,
-    ...(history.state.results as Partial<Visit> | undefined),
+    ...kept,
+    loadedAt,
   });
+  // After a reload nothing has failed yet, and on a phone nothing may try the map again.
+  if (kept?.loadedAt !== loadedAt) visit.noMap = undefined;
+  const { position } = history.state;
   watch(
     visit,
-    () => history.replace(history.location, { ...history.state, results: { ...visit } }),
+    () => {
+      // With Back the browser is at the other entry already while the next page is being loaded.
+      if (history.state.position !== position) return;
+      history.replace(history.location, { ...history.state, results: { ...visit } });
+    },
     { flush: 'sync' },
   );
   return visit;

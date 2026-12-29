@@ -35,7 +35,8 @@ remove_release() { # <commit>, never one in use
 activate() { # <commit>. Called in conditions, where "set -e" does not work, so every step has &&
   local folder="$SITE/releases/$1"
   point current "$1" && bash "$folder/ops/setup.sh" services && healthy &&
-    touch "$folder/.healthy" && rm -f "$folder/.left" && touch "$folder" # the last used, for the lists
+    touch "$folder/.healthy" && rm -f "$folder/.left" && touch "$folder" && # the last used, for the lists
+    data_is_checked
 }
 
 # The release to return to when <commit> fails: the running one, or the one before when the running one
@@ -70,7 +71,8 @@ unpack() { # <archive> <commit> <sha256>
   mkdir "$folder.partial"
   tar -xzf "$1" -C "$folder.partial" --no-same-owner --no-same-permissions
   [[ $(cat "$folder.partial/COMMIT") == "$2" ]] || fail 'the archive is for another commit.'
-  rm -f "$folder.partial"/{.healthy,.left}
+  rm -f "$folder.partial"/{.healthy,.left,FILES,SHA256}
+  (cd "$folder.partial" && find . -type f ! -path ./FILES -exec sha256sum {} + >FILES)
   echo "$3" >"$folder.partial/SHA256"
   chmod -R u=rwX,go=rX "$folder.partial"
   touch "$folder.partial"
@@ -79,14 +81,19 @@ unpack() { # <archive> <commit> <sha256>
   mv -T "$folder.partial" "$folder"
 }
 
+# Only folders with the name of a commit are ours. Whatever else a person put there is left alone.
+our_folders() { # <end of the name> <what find must do>
+  LC_ALL=C find "$SITE/releases" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended \
+    -regex "$SITE/releases/[0-9a-f]{40}$1" "${@:2}"
+}
+
 releases() { # those that are complete, the last used first
-  find "$SITE/releases" -mindepth 1 -maxdepth 1 -type d ! -name '*.partial' -printf '%T@ %f\n' |
-    sort -rn | cut -d' ' -f2
+  our_folders '' -printf '%T@ %f\n' | sort -rn | cut -d' ' -f2
 }
 
 prune() { # keeps the 5 last used, and always the two in use
   local name
-  rm -rf "$SITE"/releases/*.partial # cut off by a crash
+  our_folders '\.partial' -exec rm -rf {} + # cut off by a crash
   releases | tail -n +6 | while read -r name; do
     if ! in_use "$name"; then remove_release "$name"; fi
   done
@@ -185,7 +192,7 @@ rollback() { # [commit]
 }
 
 status() {
-  local name note
+  local name note data
   say "current: $(now_running current)"
   say "previous: $(now_running previous)"
   say 'On this server, the last used first:'
@@ -195,7 +202,15 @@ status() {
     if [[ -e $SITE/releases/$name/.left ]]; then note+=', left by a rollback'; fi
     say "  $name  $note"
   done < <(releases)
-  if systemctl is-active --quiet evmarg-change; then say 'A CHANGE IS RUNNING NOW.'; fi
+  if systemctl is-active --quiet evmarg-change; then
+    say 'A CHANGE IS RUNNING NOW.'
+  else
+    if [[ $(tail -n 1 "$CHANGES" 2>/dev/null) == *' started '* ]]; then
+      say 'THE LAST CHANGE WAS STOPPED BEFORE ITS END. What runs now may be unchecked. See ops/README.md.'
+    fi
+    data=$(unchecked_data) || data='The database does not answer.'
+    if [[ -n $data ]]; then say "$data"; fi
+  fi
   if [[ -s $CHANGE_LOG ]]; then
     say 'The last change printed:'
     tail -n 30 "$CHANGE_LOG"

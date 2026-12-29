@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ESLint } from 'eslint';
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 
 // Uses the real eslint.config.js, so it also proves that the rule is switched on for pages.
 const cwd = resolve(import.meta.dirname, '../..');
@@ -23,6 +23,21 @@ const textProblems = (template: string, script = ''): Promise<number> =>
     'web/src/pages/example/Example.vue',
     rule,
   );
+
+// lintText needs a file that TypeScript knows, so these use the name of one that exists.
+const inTypeScript = (code: string): Promise<number> => problems(code, 'web/src/main.ts', rule);
+
+const awaitRule = '@typescript-eslint/no-floating-promises';
+const testFiles = ['e2e/playwright.config.ts', 'web/src/app/App.test.ts', 'api/test/env.test.ts'];
+
+// The first check loads the plugins, and the first one in each of web, e2e and api loads the types
+// there. That is nearly all the time of this file, and far more on a busy computer. It has its own
+// limit here, so that the tests below are not stopped for it.
+beforeAll(async () => {
+  await textProblems('<p />');
+  await inTypeScript('');
+  for (const file of testFiles) await problems('', file, awaitRule);
+}, 300_000);
 
 test.each([
   ['text between tags', '<p>Find a charger</p>'],
@@ -95,9 +110,6 @@ test.each([
   expect(await textProblems(template)).toBe(0);
 });
 
-// lintText needs a file that TypeScript knows, so these use the name of one that exists.
-const inTypeScript = (code: string): Promise<number> => problems(code, 'web/src/main.ts', rule);
-
 test.each([
   ['a sentence', "export const a = 'No stations found near you';"],
   ['two words in lower case', "export const a = 'try again';"],
@@ -145,12 +157,8 @@ test.each([
 
 test('a missing await is reported in browser tests, page tests and API tests', async () => {
   const code = 'async function open() {}\nopen();\n';
-  for (const file of [
-    'e2e/playwright.config.ts',
-    'web/src/app/App.test.ts',
-    'api/test/env.test.ts',
-  ]) {
-    expect(await problems(code, file, '@typescript-eslint/no-floating-promises'), file).toBe(1);
+  for (const file of testFiles) {
+    expect(await problems(code, file, awaitRule), file).toBe(1);
   }
 });
 
@@ -159,7 +167,7 @@ test('a missing await is reported in the script of a page, and correct code is a
     problems(
       `<script setup lang="ts">\nasync function open(): Promise<void> {}\n${call}\n</script>\n\n<template>\n  <p />\n</template>\n`,
       'web/src/app/App.vue',
-      '@typescript-eslint/no-floating-promises',
+      awaitRule,
     );
   expect(await missing('open();')).toBe(1);
   expect(await missing('await open();')).toBe(0);

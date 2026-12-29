@@ -11,7 +11,14 @@ import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
 import { createPool } from '../src/db/pool.ts';
 import { resetReference } from '../src/db/reference.ts';
 import { testDatabaseUrl } from '../src/env.ts';
-import { base, expectContract, searchFrom, type Answer } from '../src/http/testing.ts';
+import {
+  base,
+  expectContract,
+  searchFrom,
+  stopOnMessage,
+  stopServer,
+  type Answer,
+} from '../src/http/testing.ts';
 
 const limitMs = 5_000;
 const serverFile = process.env.QA_SERVER ?? resolve(import.meta.dirname, '../src/server.ts');
@@ -26,9 +33,6 @@ let output = '';
 let agent: http.Agent;
 let others: PoolClient[] = [];
 let sockets: Socket[] = [];
-
-// Windows cannot send SIGTERM, so the process gives it to itself when it gets a message.
-const onMessage = "process.once('message',()=>{process.disconnect();process.emit('SIGTERM')})";
 
 async function freePort(): Promise<number> {
   const probe = createServer().listen(0, '127.0.0.1');
@@ -57,14 +61,10 @@ beforeEach(async () => {
   url.hostname = '127.0.0.1';
   url.port = String((proxy.address() as AddressInfo).port);
   port = await freePort();
-  server = spawn(
-    process.execPath,
-    ['--import', `data:text/javascript,${encodeURIComponent(onMessage)}`, serverFile],
-    {
-      env: { ...process.env, DATABASE_URL: url.href, API_PORT: String(port) },
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    },
-  );
+  server = spawn(process.execPath, ['--import', stopOnMessage, serverFile], {
+    env: { ...process.env, DATABASE_URL: url.href, API_PORT: String(port) },
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+  });
   for (const stream of [server.stdout!, server.stderr!]) {
     stream.on('data', (part: Buffer) => (output += part.toString()));
   }
@@ -156,15 +156,17 @@ async function responds(): Promise<boolean> {
   return true;
 }
 
-/** Gives the signal and checks that the API ends in time and without a fault. */
+/**
+ * Gives the signal and checks that the API ends in time and without a fault. The API measures the time
+ * itself, because this program notices the end late on a busy computer.
+ */
 async function stop(): Promise<number> {
-  const started = performance.now();
-  const ended = once(server, 'exit');
-  server.send('stop');
-  const [code] = (await ended) as [number | null];
-  const took = Math.round(performance.now() - started);
-  console.log(`ended after ${took} ms: ${expect.getState().currentTestName}`);
+  const { code, took, seen } = await stopServer(server, () => output);
+  const name = expect.getState().currentTestName;
+  console.log(`ended after ${took} ms (from outside ${seen}): ${name}`);
   expect(took).toBeLessThan(limitMs);
+  // Whatever the computer does: systemd kills the API then.
+  expect(seen).toBeLessThan(20_000);
   expect(code, output).toBe(0);
   return took;
 }
@@ -268,7 +270,8 @@ test('requests that can finish are answered, and all their totals are saved', as
   ]);
   await expect.poll(waiting, soon).toBe(6);
   const stopped = stop();
-  await wait(1_500);
+  // The searches must end within 3 s of the signal, and a busy computer needs much of that.
+  await wait(500);
   await release();
   const answers = await running;
   expect(answers.map(({ statusCode }) => statusCode)).toEqual([...Array(6).fill(200), 204]);

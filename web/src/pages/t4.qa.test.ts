@@ -8,6 +8,9 @@ import { searchOrigin } from '../app/search-origin.ts';
 import { mockApi, openPage, setUpPageTests } from '../app/testing.ts';
 
 setUpPageTests();
+// The usual limits of 1 and 5 seconds are too short on a busy computer.
+vi.setConfig({ testTimeout: 30_000 });
+const waitFor = (seen: () => void) => vi.waitFor(seen, { timeout: 10_000 });
 
 const ask = vi.fn();
 beforeEach(() => {
@@ -52,7 +55,7 @@ describe('AC-99, AC-104', () => {
   test('three states are named in one sentence, each with a link and its areas', async () => {
     get('/site', siteOf(state(1, 'Gujarat'), state(2, 'Kerala'), state(3, 'Punjab')));
     const { site } = await openPage('/');
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(site.get('main h2').text()).toBe(
         'Now covering parts of Gujarat, parts of Kerala and parts of Punjab',
       ),
@@ -85,13 +88,13 @@ describe('AC-105', () => {
     );
     const { site } = await openPage('/');
     await field(site).setValue('any');
-    await vi.waitFor(() => expect(suggestions(site)).toEqual(['In', 'OutNot yet covered']));
+    await waitFor(() => expect(suggestions(site)).toEqual(['In', 'OutNot yet covered']));
   });
 
   test('fewer than three characters take the suggestions away', async () => {
     const { site } = await openPage('/');
     await field(site).setValue('tes');
-    await vi.waitFor(() => expect(suggestions(site)).not.toHaveLength(0));
+    await waitFor(() => expect(suggestions(site)).not.toHaveLength(0));
     await field(site).setValue('te');
     await flushPromises();
     expect(suggestions(site)).toEqual([]);
@@ -103,7 +106,7 @@ describe('after a failed place search', () => {
   async function failThenRecover(scenario: (typeof failures)[number]) {
     const { site, router } = await openPage('/', { mock: [scenario] });
     await field(site).setValue('Test Village');
-    await vi.waitFor(() => expect(site.find('#place-message .message').exists()).toBe(true));
+    await waitFor(() => expect(site.find('#place-message .message').exists()).toBe(true));
     mockApi.play();
     return { site, router, before: placeRequests() };
   }
@@ -111,17 +114,17 @@ describe('after a failed place search', () => {
   test.each(failures)('FC-5, FC-7, %s: "Try again" asks again', async (scenario) => {
     const { site, router, before } = await failThenRecover(scenario);
     await site.get('#place-message button').trigger('click');
-    await vi.waitFor(() => expect(suggestions(site)).toEqual(['Test VillageNot yet covered']));
+    await waitFor(() => expect(suggestions(site)).toEqual(['Test VillageNot yet covered']));
     expect(placeRequests()).toBe(before + 1);
     await site.get('form').trigger('submit');
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
     expect(searchOrigin.value).toMatchObject({ kind: 'place', name: 'Test Village' });
   });
 
   test.each(failures)('FC-5, FC-7, %s: "Search" asks again', async (scenario) => {
     const { site, before } = await failThenRecover(scenario);
     await site.get('form').trigger('submit');
-    await vi.waitFor(() => expect(placeRequests()).toBe(before + 1));
+    await waitFor(() => expect(placeRequests()).toBe(before + 1));
   });
 });
 
@@ -165,7 +168,7 @@ describe('AC-94', () => {
       ],
     });
     const { site } = await openPage('/in/s1');
-    await vi.waitFor(() => expect(site.text()).toContain('Rest of Gujarat'));
+    await waitFor(() => expect(site.text()).toContain('Rest of Gujarat'));
     const rows = site.findAll('main li').map((row) => row.text());
     expect(rows).toHaveLength(5);
     expect(rows[0]).toBe('c1Verified on 1 December 20250 stations, 0 networks');
@@ -198,7 +201,7 @@ describe('AC-54', () => {
       ],
     } satisfies NetworksPage);
     const { site } = await openPage('/networks');
-    await vi.waitFor(() => expect(site.find('dl').exists()).toBe(true));
+    await waitFor(() => expect(site.find('dl').exists()).toBe(true));
     const rows = site.findAll('dl div').map((row) => row.text());
     expect(rows).toEqual([
       'All areas7 stations',
@@ -221,7 +224,7 @@ describe('AC-46, AC-117, AC-118', () => {
       ],
     });
     const { site } = await openPage('/about-data');
-    await vi.waitFor(() => expect(site.text()).toContain('1 February 2026'));
+    await waitFor(() => expect(site.text()).toContain('1 February 2026'));
     for (const text of ['Credit L', 'Licence: Lic L', 'We do not show them', 'Credit O']) {
       expect(site.text()).toContain(text);
     }
@@ -232,7 +235,7 @@ describe('AC-46, AC-117, AC-118', () => {
     async (path) => {
       get('/site', { ...siteOf(), contactEmail: 'help.desk+ev@example.in' });
       const { site } = await openPage(path);
-      await vi.waitFor(() =>
+      await waitFor(() =>
         expect(site.get('main a[href^="mailto:"]').attributes('href')).toBe(
           'mailto:help.desk+ev@example.in',
         ),

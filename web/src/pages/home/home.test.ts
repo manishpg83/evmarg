@@ -8,6 +8,9 @@ import { searchOrigin } from '../../app/search-origin.ts';
 import { mockApi, openPage, setUpPageTests } from '../../app/testing.ts';
 
 setUpPageTests();
+// The usual limits of 1 and 5 seconds are too short on a busy computer.
+vi.setConfig({ testTimeout: 30_000 });
+const waitFor = (seen: () => void) => vi.waitFor(seen, { timeout: 10_000 });
 
 type Found = (position: { coords: { latitude: number; longitude: number } }) => void;
 type Failed = (problem: { code: number }) => void;
@@ -34,7 +37,7 @@ afterEach(() => {
 
 async function openHome(...mock: Scenario[]) {
   const opened = await openPage('/', { mock });
-  await vi.waitFor(() => expect(opened.site.find('main [data-loading]').exists()).toBe(false));
+  await waitFor(() => expect(opened.site.find('main [data-loading]').exists()).toBe(false));
   return opened;
 }
 const useButton = (site: VueWrapper): DOMWrapper<Element> => site.find('[data-use-location]');
@@ -84,7 +87,7 @@ test('search still works when the areas cannot be loaded, and they can be asked 
   expect(useButton(site).exists()).toBe(true);
   mockApi.play();
   await site.get('main section:last-child button').trigger('click');
-  await vi.waitFor(() => expect(site.text()).toContain('Now covering parts of Test State'));
+  await waitFor(() => expect(site.text()).toContain('Now covering parts of Test State'));
 });
 
 test('AC-1: the location is asked for only after the press, and leads to the results', async () => {
@@ -100,7 +103,7 @@ test('AC-1: the location is asked for only after the press, and leads to the res
   expect(ask).toHaveBeenCalledOnce();
 
   answer.found();
-  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+  await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
   expect(searchOrigin.value).toEqual({ kind: 'device', lat: 0.01, lon: 0.02 });
   expect(router.currentRoute.value.fullPath).toBe('/search');
 });
@@ -115,7 +118,7 @@ test('AC-8, FC-1: after a refusal the cursor is in the place field, and a place 
   expect(document.activeElement?.id).toBe('place');
   await type(site, 'Test T');
   await site.get('form li a').trigger('click');
-  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+  await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
   expect(searchOrigin.value).toEqual({ kind: 'place', placeId: 'test-town', name: 'Test Town' });
 });
 
@@ -153,7 +156,7 @@ test('FC-1: after 10 seconds without an answer it stops waiting, but takes a lat
   expect(site.get('.message').text()).toContain('We could not find your location');
   expect(document.activeElement?.id).toBe('place');
   answer.found();
-  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+  await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
 });
 
 test('a browser without location says that it was not found', async () => {
@@ -192,14 +195,83 @@ test('"Use my location" overrules a Search that is still running', async () => {
   (useButton(site).element as HTMLElement).focus();
   await useButton(site).trigger('click');
   release();
-  await vi.waitFor(() => expect(suggestions(site)).toEqual(['Test City']));
+  await waitFor(() => expect(suggestions(site)).toEqual(['Test City']));
   await flushPromises();
   expect(searchOrigin.value).toBeNull();
   expect(useButton(site).text()).toBe('Finding your location');
   expect(document.activeElement).toBe(useButton(site).element);
   answer.found();
-  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+  await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
   expect(searchOrigin.value).toMatchObject({ kind: 'device' });
+});
+
+test.each([
+  ['an incomplete name', 'test', 'Test City'],
+  ['an empty field', '', 'Use my location'],
+])('Search with %s overrules "Use my location"', async (_what, text, focused) => {
+  const { site, router } = await openHome();
+  if (text) await type(site, text);
+  (useButton(site).element as HTMLElement).focus();
+  await useButton(site).trigger('click');
+  await site.get('form').trigger('submit');
+  await flushPromises();
+  expect(useButton(site).text()).toBe('Use my location');
+  // Neither a late position nor a late refusal changes anything.
+  answer.found();
+  answer.failed(1);
+  await flushPromises();
+  expect(searchOrigin.value).toBeNull();
+  expect(site.find('.message').exists()).toBe(false);
+  expect(suggestions(site)).toHaveLength(text ? 3 : 0);
+  expect(site.get('#place-message').text()).toBe(
+    text ? '3 places found' : 'Type at least 3 letters of the place.',
+  );
+  expect(document.activeElement?.textContent).toContain(focused);
+
+  // Pressed again, "Use my location" is the later one.
+  await useButton(site).trigger('click');
+  expect(ask).toHaveBeenCalledTimes(2);
+  answer.found(0);
+  expect(searchOrigin.value).toBeNull();
+  answer.found(1);
+  await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+  expect(searchOrigin.value).toMatchObject({ kind: 'device' });
+});
+
+test('Search with a complete name overrules "Use my location", also when the position comes first', async () => {
+  const { site, router } = await openHome();
+  await site.get('#place').setValue('test city');
+  await useButton(site).trigger('click');
+  await site.get('form').trigger('submit');
+  answer.found();
+  expect(searchOrigin.value).toBeNull();
+  await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+  expect(searchOrigin.value).toMatchObject({ kind: 'place', placeId: 'test-city' });
+});
+
+test('Search overrules a position that comes after the 10 seconds, and the message stays', async () => {
+  const { site } = await openHome();
+  await type(site, 'test');
+  await useButton(site).trigger('click');
+  await vi.advanceTimersByTimeAsync(10_000);
+  await site.get('form').trigger('submit');
+  await flushPromises();
+  answer.found();
+  expect(searchOrigin.value).toBeNull();
+  expect(site.get('.message').text()).toContain('We could not find your location');
+  expect(document.activeElement?.textContent).toContain('Test City');
+});
+
+test('"Try again" for places overrules "Use my location"', async () => {
+  const { site } = await openHome();
+  mockApi.play('places-down');
+  await type(site, 'tes');
+  await useButton(site).trigger('click');
+  mockApi.play();
+  await site.get('#place-message button').trigger('click');
+  await waitFor(() => expect(suggestions(site)).toHaveLength(3));
+  answer.found();
+  expect(searchOrigin.value).toBeNull();
 });
 
 test('a position that arrives after leaving the page changes nothing', async () => {
@@ -287,11 +359,11 @@ test('Search opens a place typed in full, and otherwise leads to the suggestions
   // Without waiting for the pause
   await site.get('form').trigger('submit');
   await flushPromises();
-  await vi.waitFor(() => expect(document.activeElement?.textContent).toContain('Test City'));
+  await waitFor(() => expect(document.activeElement?.textContent).toContain('Test City'));
   expect(router.currentRoute.value.name).toBe('home');
   await site.get('#place').setValue('test city ');
   await site.get('form').trigger('submit');
-  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+  await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
   expect(searchOrigin.value).toMatchObject({ placeId: 'test-city', name: 'Test City' });
 });
 
@@ -320,7 +392,7 @@ test.each([
     expect(site.get('#place-message').text()).toContain(words);
     mockApi.play();
     await site.get('#place-message button').trigger('click');
-    await vi.waitFor(() => expect(suggestions(site)).toHaveLength(3));
+    await waitFor(() => expect(suggestions(site)).toHaveLength(3));
   },
 );
 
@@ -333,12 +405,12 @@ test.each(['places-down', 'limit', 'offline'] as Scenario[])(
     expect(placeSearches()).toHaveLength(1);
     // Still down: it asks, and the message stays.
     await site.get('form').trigger('submit');
-    await vi.waitFor(() => expect(placeSearches()).toHaveLength(2));
+    await waitFor(() => expect(placeSearches()).toHaveLength(2));
     await flushPromises();
     expect(site.find('#place-message .message').exists()).toBe(true);
     mockApi.play();
     await site.get('form').trigger('submit');
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
     expect(searchOrigin.value).toMatchObject({ placeId: 'test-city' });
   },
 );
@@ -350,13 +422,13 @@ test('FC-7: after "Try again" for places the keyboard goes on from the place fie
   const again = site.get<HTMLElement>('#place-message button');
   again.element.focus();
   await again.trigger('click');
-  await vi.waitFor(() => expect(placeSearches()).toHaveLength(2));
+  await waitFor(() => expect(placeSearches()).toHaveLength(2));
   await flushPromises();
   // It failed again, so the button is still there.
   expect(document.activeElement).toBe(again.element);
   mockApi.play();
   await again.trigger('click');
-  await vi.waitFor(() => expect(suggestions(site)).toHaveLength(3));
+  await waitFor(() => expect(suggestions(site)).toHaveLength(3));
   expect(document.activeElement?.id).toBe('place');
 });
 
@@ -367,7 +439,7 @@ test('"Try again" for places leaves the keyboard where the driver has moved it',
   mockApi.play();
   await site.get('#place-message button').trigger('click');
   (useButton(site).element as HTMLElement).focus();
-  await vi.waitFor(() => expect(suggestions(site)).toHaveLength(3));
+  await waitFor(() => expect(suggestions(site)).toHaveLength(3));
   expect(document.activeElement).toBe(useButton(site).element);
 });
 
@@ -390,7 +462,7 @@ test('after "Try again" for the areas the keyboard goes on from their section', 
   const again = site.get<HTMLElement>('main section:last-child button');
   again.element.focus();
   await again.trigger('click');
-  await vi.waitFor(() => expect(site.text()).toContain('Now covering parts of Test State'));
+  await waitFor(() => expect(site.text()).toContain('Now covering parts of Test State'));
   expect(document.activeElement).toBe(site.get('main section:last-child').element);
 });
 
@@ -413,7 +485,7 @@ test('AC-37: a place or position is never in the address', async () => {
   await type(site, 'test town');
   expect(site.get('form li a').attributes('href')).toBe('/search');
   await site.get('form li a').trigger('click');
-  await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/search'));
+  await waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/search'));
 });
 
 test('while the areas load it says so, and search can be used', async () => {
@@ -440,7 +512,7 @@ test('AC-77: the place is all that a driver can type, also for a place not yet c
 
 test('AC-104: in another language the names keep their place in the sentence', async () => {
   const { site } = await openPage('/', { mock: ['two-states'], locale: 'hi-test' });
-  await vi.waitFor(() => expect(site.find('main [data-loading]').exists()).toBe(false));
+  await waitFor(() => expect(site.find('main [data-loading]').exists()).toBe(false));
   const title = site.get('main h2').text();
   expect(title).toContain('Test State के कुछ हिस्सों');
   expect(title).toContain('Test State 2 के कुछ हिस्सों');

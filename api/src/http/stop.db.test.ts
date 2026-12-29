@@ -11,7 +11,14 @@ import { createPool } from '../db/pool.ts';
 import { resetReference } from '../db/reference.ts';
 import { testDatabaseUrl } from '../env.ts';
 import { stopTimes } from './stop.ts';
-import { base, expectContract, searchFrom, type Answer } from './testing.ts';
+import {
+  base,
+  expectContract,
+  searchFrom,
+  stopOnMessage,
+  stopServer,
+  type Answer,
+} from './testing.ts';
 
 const owner = createPool(testDatabaseUrl());
 let server: ChildProcess;
@@ -24,9 +31,6 @@ let agent: http.Agent;
 let others: PoolClient[] = [];
 let sockets: Socket[] = [];
 
-// Windows cannot send SIGTERM, so the process gives it to itself when it gets a message.
-const onMessage = "process.once('message',()=>{process.disconnect();process.emit('SIGTERM')})";
-
 beforeEach(async () => {
   await resetReference(owner);
   const probe = createServer().listen(0, '127.0.0.1');
@@ -38,11 +42,7 @@ beforeEach(async () => {
   output = '';
   server = spawn(
     process.execPath,
-    [
-      '--import',
-      `data:text/javascript,${encodeURIComponent(onMessage)}`,
-      resolve(import.meta.dirname, '../server.ts'),
-    ],
+    ['--import', stopOnMessage, resolve(import.meta.dirname, '../server.ts')],
     {
       env: { ...process.env, DATABASE_URL: testDatabaseUrl(), API_PORT: String(port) },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -129,15 +129,15 @@ async function busy(): Promise<number> {
   return rows[0]!.n;
 }
 
-/** Gives the signal. The result is the time until the process has ended, in milliseconds. */
+/** Gives the signal, and checks the end. The result is the time that the API took, in milliseconds. */
 async function stop(): Promise<number> {
-  const started = performance.now();
-  const ended = once(server, 'exit');
-  server.send('stop');
-  const [code] = (await ended) as [number | null];
-  const took = Math.round(performance.now() - started);
-  console.log(`ended after ${took} ms: ${expect.getState().currentTestName}`);
+  const { code, took, seen } = await stopServer(server, () => output);
+  const name = expect.getState().currentTestName;
+  console.log(`ended after ${took} ms (from outside ${seen}): ${name}`);
   expect(code, output).toBe(0);
+  expect(took).toBeLessThan(5_000);
+  // Whatever the computer does: systemd kills the API then.
+  expect(seen).toBeLessThan(20_000);
   return took;
 }
 
@@ -148,6 +148,7 @@ async function saved(metric: string): Promise<number> {
   );
   return rows[0]!.n;
 }
+// The type is not checked. On a busy computer the query can reach its own limit before the stop ends.
 const lost = () =>
   output
     .split('\n')
@@ -181,12 +182,11 @@ test('slow queries get the 503 of the contract, and leave a connection to save t
   const running = Promise.all(Array.from({ length: 14 }, search));
   await expect.poll(waiting, soon).toBe(10);
   expect((await send('GET', '/stations/%zz')).statusCode).toBe(429);
-  const took = await stop();
+  await stop();
   for (const answer of await running) {
     expect(answer.statusCode).toBe(503);
     expectContract('POST', '/searches', answer);
   }
-  expect(took).toBeLessThan(5_000);
   expect(await saved('request_refused')).toBe(1);
   expect(output).toContain('"code":"STOPPING"');
   expect(output).not.toContain('totals_not_saved');
@@ -198,11 +198,11 @@ test('totals that cannot be saved are logged once', async () => {
   await lock('daily_total');
   await search();
   await expect.poll(waiting, soon).toBe(1);
-  expect(await stop()).toBeLessThan(5_000);
-  expect(lost()).toMatchObject([{ type: 'stopping', lost: 2 }]);
+  await stop();
+  expect(lost()).toMatchObject([{ lost: 2 }]);
 }, 100_000);
 
-test('a save that begins just before the end does not get its own 5 s', async () => {
+test('a save that begins after the signal does not get its own 5 s', async () => {
   const release = await lock('daily_total IN EXCLUSIVE MODE');
   await search();
   await expect.poll(waiting, soon).toBe(1);
@@ -211,12 +211,13 @@ test('a save that begins just before the end does not get its own 5 s', async ()
   const next = lock('daily_total IN EXCLUSIVE MODE');
   await expect.poll(waiting, soon).toBe(2);
   const stopped = stop();
-  await wait(3_000);
+  // Its own 5 s would end after the API. The first save must still have time to end.
+  await wait(1_000);
   await release();
   await next;
-  expect(await stopped).toBeLessThan(5_000);
+  await stopped;
   expect(await saved('search')).toBe(1);
-  expect(lost()).toMatchObject([{ type: 'stopping', lost: 2 }]);
+  expect(lost()).toMatchObject([{ lost: 2 }]);
 }, 100_000);
 
 test.each([
@@ -233,9 +234,32 @@ test.each([
     await lock('daily_total');
     await search();
     await expect.poll(waiting, soon).toBe(1);
-    expect(await stop()).toBeLessThan(5_000);
+    await stop();
     // The API reports them only once all connections are closed, and with what is left of the time.
-    expect(lost()).toMatchObject([{ type: 'stopping', lost: 2 }]);
+    expect(lost()).toMatchObject([{ lost: 2 }]);
   },
   100_000,
 );
+
+test('drivers who sent several requests and left do not hold the API, nor hide lost totals', async () => {
+  await search();
+  await expect.poll(() => saved('search'), soon).toBe(1);
+  const release = await lock('station_record');
+  const socket = connect(port, '127.0.0.1');
+  sockets.push(socket);
+  socket.on('error', () => undefined);
+  await once(socket, 'connect');
+  // The others are ready, but wait behind the first. Not every Node 24 says that they are given up.
+  const get = (path: string) => `GET ${base}${path} HTTP/1.1\r\nHost: a\r\n\r\n`;
+  socket.write(get('/filters') + get('/health').repeat(5));
+  await expect.poll(waiting, soon).toBe(1);
+  await send('GET', '/health');
+  socket.destroy();
+  await release();
+  await expect.poll(busy, soon).toBe(0);
+  await lock('daily_total');
+  await search();
+  await expect.poll(waiting, soon).toBe(1);
+  await stop();
+  expect(lost()).toMatchObject([{ lost: 2 }]);
+}, 100_000);

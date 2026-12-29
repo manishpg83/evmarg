@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Each day (architecture, section 5). Run by evmarg-daily.timer. It also deletes old uploads in /tmp.
-#   daily   requests refused yesterday (FC-12), and names cleared after 24 months
+#   daily   requests refused yesterday (FC-12), names cleared after 24 months, and data from before a
+#           restore that was kept for more than 14 days
 #   areas   areas where rechecks have stopped, by name (FC-17)
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
@@ -10,7 +11,7 @@ require_root
 readonly STALE="$STATE/stale-areas" # the slugs in the last alert that was sent
 
 daily() {
-  local yesterday refused cleared state=ok text
+  local yesterday refused cleared kept state=ok text
   yesterday=$(date -d yesterday +%F)
   # The count holds no addresses.
   refused=$(find "$LOGS" -name 'access.log*' -mtime -3 -exec zcat -f {} + |
@@ -26,6 +27,16 @@ daily() {
   else
     state=problem
     text+=' Links to staff older than 24 months could not be cleared.'
+  fi
+  # They hold staff names. A person deletes them: one can be the only copy of what a restore replaced.
+  if ! kept=$(sql postgres "SELECT string_agg(datname, ', ' ORDER BY datname) FROM pg_database
+      WHERE datname ~ '^evmarg_before_[0-9]{14}\$'
+        AND right(datname, 14) < to_char(now() AT TIME ZONE 'UTC' - interval '14 days', 'YYYYMMDDHH24MISS')"); then
+    state=problem
+    text+=' The list of databases could not be read.'
+  elif [[ -n $kept ]]; then
+    state=problem
+    text+=" Kept from before a restore for more than 14 days, delete by hand: $kept."
   fi
   report daily "$state" "$text"
 }

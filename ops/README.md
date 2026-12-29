@@ -77,8 +77,9 @@ For staging only, an archive in `release/` goes first. Make it from a committed 
 `npm run build && npm run release:build`. The production script never uses `release/`. Rehearse a real
 release without that file, so that staging gets the archive that production will get.
 
-The production script sends only the commit that passed the release check. When this folder is moved to
-another commit in between, it stops.
+The production script asks for the release check twice, and sends the commit that this folder is at. When the
+folder is moved to another commit in between, it stops. The check does not say which commit it approved, so
+do not change commits in this folder while the script runs.
 
 ```bash
 EVMARG_STAGING_SSH=<name> bash deploy/staging.sh
@@ -99,8 +100,14 @@ after a day. To see what runs and how the last change ended:
 ssh -t <name> sudo bash /srv/evmarg/current/ops/bin/release.sh status
 ```
 
-Only a restart of the server in the middle can leave a version that was not checked. The status then says
-"never passed its check". Run the rollback.
+Only when the server or the job itself is stopped in the middle, for example by a restart, can a version be
+left that was not checked, or a site that is down. The script then never says "Deployed", and the status says
+"THE LAST CHANGE WAS STOPPED BEFORE ITS END". If the current release also "never passed its check", run the
+rollback. Otherwise release the same commit again. After a restore, see "Backup and restore".
+
+In `/srv/evmarg/releases/`, only folders with the name of a commit are listed and deleted. The 5 last used
+stay. Anything else there is left alone. Do not change files inside a release: the health check compares them
+with what was sent, and fails when one is missing or different.
 
 While the API restarts, visitors get "unavailable". This is short. If the old API does not stop by itself,
 systemd ends it after 20 seconds. The release waits for this.
@@ -132,13 +139,19 @@ sudo bash /srv/evmarg/current/ops/bin/restore.sh replace-live <file>   # keeps t
 `replace-live` refuses a dump in which a table is missing. Afterwards it makes the same check as a release,
 with a search, and puts the earlier data back when that fails.
 
+When the server or the job is stopped during `replace-live`, the restored data can be live **without that
+check**. The site can then look healthy while a search fails. The status of a release (above) says "THE LIVE
+DATA HAS NOT PASSED ITS CHECK" and names the database with the earlier data. Run `replace-live` again with
+the same dump, or with a better one: it makes the check. If the status does not say this, the data was not
+changed, or it was checked. If the site is down, start it with `sudo systemctl start evmarg-api`.
+
 On a new server, do steps 1 to 4 above first, then `replace-live` with your copy.
 
 What a crash leaves behind also holds staff names. A backup that was cut off is deleted by the next backup
 that runs a day or more later. The database `evmarg_restore_...` of a restore that was cut off is deleted by
 the next restore or nightly backup. The earlier data that `replace-live` keeps, `evmarg_before_...`, is
-**never deleted by itself**. Delete it within 14 days, with the command that the restore printed. To list
-them: `sudo -u postgres psql -l`.
+**never deleted by itself**. Delete it within 14 days, with the command that the restore printed. After that
+the daily job reports a problem, with its name, until it is gone. To list them: `sudo -u postgres psql -l`.
 
 ## The transfer cap
 
@@ -169,9 +182,9 @@ last result is also in `journalctl -u evmarg-hourly -u evmarg-daily -u evmarg-ba
 | `transfer` | Hour   | 80% of the transfer allowance was sent, the firewall is not loaded, or the settings are not valid        |
 | `imports`  | Hour   | An import was refused or failed (FC-8, BR-9). It names the source. The reasons are in `import_run`       |
 | `server`   | Hour   | The site does not answer, the API logged errors, the disk is 80% full or the certificate ends in 14 days |
-| `daily`    | Day    | More than 20 requests were refused (FC-12), or names older than 24 months could not be cleared           |
+| `daily`    | Day    | Over 20 requests refused (FC-12), old staff names not cleared, or a restore's old data kept over 14 days |
 | `areas`    | Day    | More than 20% of an area's visible stations are older than 180 days (FC-17). It names each area          |
-| `backup`   | Day    | A backup failed, or old copies of the data could not be deleted                                          |
+| `backup`   | Day    | A backup failed, or it was made but old copies of the data could not be deleted                          |
 
 A check that already reports a problem sends no second email for a new one, except `areas`, so repair the
 first soon.

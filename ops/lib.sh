@@ -10,6 +10,7 @@ readonly BACKUPS=/var/backups/evmarg
 readonly LOGS=/var/log/evmarg
 readonly MAP_OFF="$STATE/map-off"
 readonly CHANGE_LOG="$STATE/change.log" # what the last release, rollback or restore printed
+readonly CHANGES="$STATE/changes"       # "<id> started ...", then "<id> ended <code>" from ops/bin/job.sh
 
 say() { printf '%s\n' "$*"; }
 fail() {
@@ -36,25 +37,41 @@ in_job() { [[ ${EVMARG_JOB:-} == yes ]]; }
 
 # Runs a script as a systemd job, apart from the SSH session, and shows what it prints. So Ctrl+C or a
 # lost connection ends only the showing, and never leaves the server halfway. Does not return.
-as_job() { # <script> [arguments]
-  local job code=0
+# The result comes from what the job wrote at its end and not from systemd, which also calls a job that
+# was stopped, for example by a shutdown, a success.
+as_job() { # <script in ops/bin> [arguments]
+  local job code id
   take_lock
   install -d -m 0755 "$STATE"
   install -m 0600 /dev/null "$CHANGE_LOG"
+  id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  printf '%s started %s\n' "$id" "$(basename "$1")" >>"$CHANGES"
   exec 9>&- # the job takes the lock itself
   trap stopped_watching INT HUP TERM
   systemd-run --quiet --wait --collect --unit=evmarg-change --service-type=exec \
     --property="StandardOutput=append:$CHANGE_LOG" --property="StandardError=append:$CHANGE_LOG" \
-    --setenv=EVMARG_JOB=yes /bin/bash "$@" &
+    --setenv=EVMARG_JOB=yes --expand-environment=no /bin/bash "${1%/*}/job.sh" "$id" "$@" &
   job=$!
   tail -n +1 -f -s 0.5 --pid="$job" "$CHANGE_LOG" || true
-  wait "$job" || code=$?
-  exit "$code"
+  wait "$job" || true
+  code=$(sed -n "s/^$id ended //p" "$CHANGES")
+  [[ -z $code ]] || exit "$code"
+  if systemctl is-active --quiet evmarg-change; then stopped_watching; fi
+  fail 'this change was stopped before its end, so it DID NOT SUCCEED. What runs now may be unchecked.'
 }
 
+# Says that the change goes on only when systemd confirms it. During a shutdown it may not answer any more.
 stopped_watching() {
+  local job system
   trap '' INT HUP TERM PIPE
-  say 'You stopped watching. THE CHANGE GOES ON: it ends healthy, or goes back by itself.' || true
+  system=$(timeout 5 systemctl is-system-running 2>/dev/null) || true
+  job=$(timeout 5 systemctl is-active evmarg-change 2>/dev/null) || true
+  if [[ $system != stopping && $job =~ ^(active|activating)$ ]]; then
+    say 'You stopped watching. THE CHANGE GOES ON: it ends healthy, or goes back by itself.' || true
+  else
+    say 'You stopped watching, and THE RESULT IS NOT KNOWN: the change ended, or the server is shutting' \
+      'down and stops it. Look at the status.' || true
+  fi
   exit 75
 }
 
@@ -137,6 +154,16 @@ create_database() { # <name>
     GRANT CONNECT ON DATABASE $1 TO evmarg_api, evmarg_command"
 }
 
+# A restore puts a note on the database in the same step that makes it live. It goes when a check has
+# passed, so after a crash in between it is still there.
+unchecked_data() { # prints the note, or nothing
+  sql postgres "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '$DATABASE'"
+}
+data_is_checked() {
+  sql postgres "COMMENT ON DATABASE $DATABASE IS NULL" ||
+    say 'The note that the data is unchecked could not be removed. The check did pass.'
+}
+
 # Copies of the data that a restore makes for itself. Call it only while the lock is held: then no restore
 # runs, and what is still there was cut off by a crash.
 drop_restore_copies() {
@@ -180,9 +207,16 @@ home_page_opens() {
   done
 }
 
+# Every file is as it was unpacked (ops/bin/release.sh writes the list). This also covers the scripts that
+# the home page loads later and does not name.
+files_are_intact() {
+  [[ ! -e $SITE/current/FILES ]] || (cd "$SITE/current" && sha256sum --check --quiet FILES)
+}
+
 # The health check, then the main journey through nginx: the page, the list of areas and a search. The
 # search is at 0, 0, where nobody is, and "refine" keeps it out of the daily totals.
 healthy() {
+  files_are_intact || { say 'A file of this release is missing or damaged.' && return 1; }
   wait_for_api || { say 'The API is not healthy.' && return 1; }
   answers /api/v1/health '"ok"' || { say 'nginx does not pass on the health check.' && return 1; }
   home_page_opens || { say 'The home page does not open, or a file it needs is missing.' && return 1; }
