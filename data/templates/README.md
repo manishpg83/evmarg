@@ -59,7 +59,7 @@ already published then stays as it was.
 
 | Column                                 | Needed         | What to write                                                                                                 |
 | -------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------- |
-| `station_id`                           | Yes            | Already there. Each ID belongs to one station for ever, also after the station has closed                     |
+| `station_id`                           | Yes            | Already there, such as GJ0001. Each ID belongs to one station for ever, also after it has closed              |
 | `state`, `area`                        | Yes            | Choose from the list. The import compares them with the position                                              |
 | `name`                                 | Yes            | As on the sign, or the network and the name of the site. In English                                           |
 | `address`, `pin_code`                  | Yes            | As shown or told at the site. The PIN code has 6 digits                                                       |
@@ -94,7 +94,8 @@ already published then stays as it was.
 Type the values. If you must paste one, use Ctrl+Shift+V, because an ordinary paste can remove the list
 from the cell.
 
-Dates are written year, month, day: 2026-01-31. A date in the future is refused. Do not start a cell with
+Dates are written year, month, day: 2026-01-31. A date in the future is refused, and so is a `checked_on`
+or `price_seen_on` before 2020-01-01: it is nearly always a slip in the year. Do not start a cell with
 `=`, `+`, `-` or `@`, because a sheet can run it as a formula. Only a negative position may start with `-`.
 Write staff codes only in `collector` and `reviewer`: in another cell that holds nothing else, the import
 refuses the row, or leaves out the finding note.
@@ -114,11 +115,26 @@ in English. Never write a person's name, a phone number, an email address, a veh
 an opinion, a price, or whether a charger is free. The import leaves out a note that is too long, or has
 an email address or 7 digits in a row. It cannot recognise a name, so the reviewer must.
 
+**Changing a station that is already published.** The reviewer must check the row again after every change
+and fill in a new `reviewed_on`. It must be a later day than the review that we hold. If it is not, the
+import refuses the row, names the columns that changed, and keeps the station as it was. The other rows are
+still imported.
+
+- This counts for everything that drivers see and for the check itself: also a corrected spelling, a new
+  finding note, or the status Removed.
+- It does not count for `state`, `area`, `accuracy_m`, `collector`, `reviewer`, another spelling of the same
+  network, another order of the connectors, `duplicate_of` or `separate_from`.
+- Was the row already reviewed today, and is there one more correction? Then the reviewer checks it again
+  tomorrow and writes that date. A second review on the same day is refused, and so is a date in the future.
+- Never write a later date without a new review.
+- Must a station disappear from the site at once? The maintainer can hide it with the `evmarg station hide`
+  command.
+
 **Possible duplicates.** Two stations of the same network within 50 metres of each other may be one
 station. A new one waits until the reviewer decides:
 
 - The same station: write the ID of the other one in `duplicate_of`. If the duplicate is already
-  published, also set its status to Removed.
+  published, also set its status to Removed, with a later `reviewed_on`.
 - Two stations: write the ID of the other one in `separate_from`. In one of the two rows is enough.
 
 **Network contacts.** In their own tab, once for each network: the public customer number and website, as

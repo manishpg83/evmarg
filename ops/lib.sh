@@ -46,6 +46,7 @@ as_job() { # <script in ops/bin> [arguments]
   install -m 0600 /dev/null "$CHANGE_LOG"
   id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
   printf '%s started %s\n' "$id" "$(basename "$1")" >>"$CHANGES"
+  sync "$CHANGES" # so that the status knows of it after a power cut
   exec 9>&- # the job takes the lock itself
   trap stopped_watching INT HUP TERM
   systemd-run --quiet --wait --collect --unit=evmarg-change --service-type=exec \

@@ -274,6 +274,169 @@ test('"Try again" for places overrules "Use my location"', async () => {
   expect(searchOrigin.value).toBeNull();
 });
 
+/** Home whose results page keeps loading until arrive() is called. */
+async function openHomeWithSlowResults(...mock: Scenario[]) {
+  const opened = await openHome(...mock);
+  const { router } = opened;
+  let arrive = (): void => undefined;
+  let loading = 0;
+  const wait = new Promise<void>((resolve) => (arrive = resolve));
+  // The router waits here just as it does for the download of the page.
+  const { components } = router.getRoutes().find(({ name }) => name === 'search')!;
+  const load = components!.default as () => Promise<unknown>;
+  components!.default = (async () => {
+    loading++;
+    await wait;
+    return load();
+  }) as never;
+  const ended = vi.fn();
+  router.afterEach((to) => void (to.name === 'search' && ended()));
+  return {
+    ...opened,
+    isLoading: (times = 1) => waitFor(() => expect(loading).toBe(times)),
+    /** Lets the page arrive, and waits until the router has dealt with each press. */
+    arrive: async (times = 1) => {
+      arrive();
+      await waitFor(() => expect(ended).toHaveBeenCalledTimes(times));
+      await flushPromises();
+    },
+  };
+}
+
+test.each([
+  ['Search with an incomplete name', 'test', 'form', 'submit', 'Test City'],
+  ['Search with a too short name', 'te', 'form', 'submit', ''],
+  ['typing', 'test', '#place', 'input', ''],
+])(
+  'FC-1: %s also wins while the results for a position are loading',
+  async (_what, text, part, event, focused) => {
+    const { site, router, isLoading, arrive } = await openHomeWithSlowResults();
+    const before = { kind: 'place', placeId: 'test-town', name: 'Test Town' } as const;
+    searchOrigin.value = before;
+    await type(site, text);
+    await useButton(site).trigger('click');
+    answer.found();
+    await isLoading();
+    expect(searchOrigin.value).toMatchObject({ kind: 'device' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(site.get('.opening').text()).not.toBe('');
+
+    await site.get(part).trigger(event);
+    await flushPromises();
+    expect(site.find('.opening').exists()).toBe(false);
+    await arrive();
+    expect(router.currentRoute.value.name).toBe('home');
+    // /search still belongs to the search before, for Forward.
+    expect(searchOrigin.value).toEqual(before);
+    expect(suggestions(site)).toHaveLength(text === 'test' ? 3 : 0);
+    if (focused) expect(document.activeElement?.textContent).toContain(focused);
+
+    // The next search is not held up.
+    await useButton(site).trigger('click');
+    answer.found(1);
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+    expect(searchOrigin.value).toMatchObject({ kind: 'device' });
+  },
+);
+
+test('"Try again" for places also wins while the results for a position are loading', async () => {
+  const { site, router, isLoading, arrive } = await openHomeWithSlowResults();
+  mockApi.play('places-down');
+  await type(site, 'tes');
+  await useButton(site).trigger('click');
+  answer.found();
+  await isLoading();
+  mockApi.play();
+  await site.get('#place-message button').trigger('click');
+  await waitFor(() => expect(suggestions(site)).toHaveLength(3));
+  await arrive();
+  expect(router.currentRoute.value.name).toBe('home');
+  expect(searchOrigin.value).toBeNull();
+});
+
+test('Search with a complete name replaces the results for a position that are loading', async () => {
+  const { site, router, isLoading, arrive } = await openHomeWithSlowResults();
+  await type(site, 'test city');
+  await useButton(site).trigger('click');
+  answer.found();
+  await isLoading();
+  await site.get('form').trigger('submit');
+  await isLoading(2);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(site.get('.opening').text()).not.toBe('');
+  await arrive(2);
+  expect(router.currentRoute.value.name).toBe('search');
+  expect(searchOrigin.value).toMatchObject({ kind: 'place', placeId: 'test-city' });
+});
+
+test('"Use my location" wins while the results for a place are loading', async () => {
+  const { site, router, isLoading, arrive } = await openHomeWithSlowResults();
+  await type(site, 'test city');
+  await site.get('form').trigger('submit');
+  await isLoading();
+  await useButton(site).trigger('click');
+  await arrive();
+  expect(router.currentRoute.value.name).toBe('home');
+  expect(useButton(site).text()).toBe('Finding your location');
+  answer.found();
+  await waitFor(() => expect(router.currentRoute.value.name).toBe('search'));
+  expect(searchOrigin.value).toMatchObject({ kind: 'device' });
+});
+
+test('"Use my location" pressed again while its results are loading does not start over', async () => {
+  const { site, router, isLoading, arrive } = await openHomeWithSlowResults();
+  await useButton(site).trigger('click');
+  answer.found();
+  await isLoading();
+  await useButton(site).trigger('click');
+  expect(ask).toHaveBeenCalledOnce();
+  await arrive();
+  expect(router.currentRoute.value.name).toBe('search');
+});
+
+test('typing does not stop another page that was chosen while the results are loading', async () => {
+  const { site, router, isLoading, arrive } = await openHomeWithSlowResults();
+  let open = (): void => undefined;
+  const wait = new Promise<void>((resolve) => (open = resolve));
+  router.beforeEach(async (to) => {
+    if (to.name === 'privacy') await wait;
+  });
+  await useButton(site).trigger('click');
+  answer.found();
+  await isLoading();
+  void router.push('/privacy');
+  await flushPromises();
+  await type(site, 'tes');
+  open();
+  await waitFor(() => expect(router.currentRoute.value.name).toBe('privacy'));
+  await arrive();
+  expect(router.currentRoute.value.name).toBe('privacy');
+});
+
+test('a chosen suggestion overrules a Search that is still running', async () => {
+  const { site, router, isLoading, arrive } = await openHomeWithSlowResults();
+  await type(site, 'test');
+  let release = (): void => undefined;
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  const place = { id: 'test-city', name: 'Test City', context: 'D1', covered: true };
+  mockApi.use(
+    http.post('*/api/v1/places/search', async () => {
+      await wait;
+      return HttpResponse.json({ places: [place] });
+    }),
+  );
+  await site.get('#place').setValue('test city');
+  await site.get('form').trigger('submit');
+  await site.findAll('form li a')[1]!.trigger('click');
+  await isLoading();
+  release();
+  await waitFor(() => expect(suggestions(site)).toEqual(['Test City']));
+  await flushPromises();
+  await arrive();
+  expect(router.currentRoute.value.name).toBe('search');
+  expect(searchOrigin.value).toMatchObject({ placeId: 'test-town' });
+});
+
 test('a position that arrives after leaving the page changes nothing', async () => {
   const { site, router } = await openHome();
   await useButton(site).trigger('click');

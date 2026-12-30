@@ -182,6 +182,8 @@ describe('a row of our own list', () => {
     ['lost letters', { address: 'Plot \ufffd' }, 'address has a hidden'],
     ['a long name', { name: 'x'.repeat(151) }, 'name is longer than 150'],
     ['a wrong ID', { station_id: 'GJ 1' }, 'station_id must be'],
+    ['a phone number as ID', { station_id: '9876543210' }, 'station_id has 7 or more digits'],
+    ['one with hyphens', { station_id: 'GJ-98765-43210' }, 'station_id has 7 or more digits'],
     ['a staff code as ID', { station_id: 'TEST-C1' }, 'station_id is a staff code'],
     ['only signs as network', { network: '...' }, 'network must be a name'],
     ['a duplicate of itself', { duplicate_of: 'D1' }, 'duplicate_of names the station itself'],
@@ -343,6 +345,10 @@ describe('a row of our own list', () => {
 
 describe('a row from an outside source', () => {
   const outside = { source: 'F1', licence: 'Test Licence' };
+
+  test('it may have a long number as its ID', () => {
+    expect(check({ ...outside, station_id: '12345678' }, f1).problems).toEqual([]);
+  });
 
   test('a blank power is accepted and listed (BR-7)', () => {
     expect(check({ ...outside, connector_1_power_kw: '' }, f1)).toMatchObject({
@@ -508,6 +514,18 @@ describe('the file', () => {
     ['too many rows', `${columns.join()}\n${`D1${','.repeat(51)}\n`.repeat(10_001)}`, '10000 rows'],
   ])('refused: %s', (_, file, message) => {
     expect(() => read(file)).toThrow(message);
+  });
+
+  // 200,000 empty lines took 2 minutes when all of them were read.
+  test('a file of empty lines is refused quickly', () => {
+    const started = performance.now();
+    expect(() => read(`${columns.join()}\n${'\n'.repeat(1_000_000)}`)).toThrow('10000 rows');
+    expect(performance.now() - started).toBeLessThan(25_000);
+  });
+
+  test('10,000 rows are read, also when some are empty', () => {
+    const rows = `D1${','.repeat(51)}\n${','.repeat(51)}\n`.repeat(5_000);
+    expect(read(`${columns.join()}\n${rows}`).rows).toHaveLength(5_000);
   });
 
   test('a stream that is too large is not read to its end', async () => {

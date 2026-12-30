@@ -171,9 +171,17 @@ rollback() { # [commit]
   fi
   [[ $target =~ ^[0-9a-f]{40}$ && -d $SITE/releases/$target ]] ||
     fail 'there is no such release on this server. See: release.sh status'
-  [[ $target != "$before" ]] || fail "$target is already running. Name another commit to go back further."
   [[ -e $SITE/releases/$target/.healthy ]] ||
     fail "$target never passed its check on this server. See: release.sh status"
+  if [[ $target == "$before" ]]; then
+    # A rollback that was stopped after the switch leaves this. Naming the commit finishes it.
+    [[ -n ${1:-} ]] || fail "$target is already running. Name it to set it up and check it again," \
+      'or name another commit to go back further.'
+    say "$target is already running. Setting it up and checking it again."
+    activate "$target" || fail "$target is running and NOT HEALTHY. Go back to another commit."
+    say "Release $target is running and healthy."
+    return
+  fi
   say "Going back from $before to $target."
   if ! activate "$target"; then
     say "$target is not healthy. Returning to $before."

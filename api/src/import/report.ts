@@ -41,7 +41,12 @@ export interface Report {
   /** New stations that wait for the reviewer's decision (AC-78). */
   heldBack: string[];
   /** New stations that the reviewer marked as a duplicate. They are not added. */
-  leftOutAsDuplicate: { id: string; of: string }[];
+  leftOutAsDuplicate: {
+    id: string;
+    of: string;
+    /** The other one is not there either, so drivers see neither. Left out of the report when false. */
+    nothingLeft?: true;
+  }[];
   /** The reviewer's decisions that are new or different, about two stations that we hold afterwards. */
   decisions: DecisionToSave[];
   notesLeftOut: { id: string; reason: string }[];
@@ -159,7 +164,11 @@ export function reportText(report: Report, planCode: string | null = null): stri
   );
   section(
     'Not added, because the reviewer marked them as duplicates',
-    report.leftOutAsDuplicate.map(({ id, of }) => `${id}, a duplicate of ${of}`),
+    report.leftOutAsDuplicate.map(
+      ({ id, of, nothingLeft }) =>
+        `${id}, a duplicate of ${of}` +
+        (nothingLeft ? '. PLEASE LOOK: drivers do not see that one either' : ''),
+    ),
   );
   section(
     "The reviewer's decisions on possible duplicates",

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { flushPromises, type VueWrapper } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -88,6 +90,50 @@ test('the phone number and website are links that can be selected (AC-113)', asy
   expect(website.text()).toBe('N1 website: n1.example');
   expect(website.attributes()).toMatchObject({ target: '_blank', rel: 'noopener noreferrer' });
   for (const link of [phone, website]) expect(link.attributes('draggable')).toBe('false');
+});
+
+test('a number with (0) is shown as printed and gets a link that connects (AC-64, 113)', async () => {
+  const site = await openChanged({
+    network: {
+      slug: 'n1',
+      name: 'N1',
+      phone: '+91 (0)79 1234 5678',
+      website: 'https://n1.example/ev/',
+    },
+  });
+  expect(main(site).get('a[href="tel:+917912345678"]').text()).toBe('Call N1: +91 (0)79 1234 5678');
+  expect(main(site).get('a[href="https://n1.example/ev/"]').text()).toBe(
+    'N1 website: n1.example/ev/',
+  );
+});
+
+// There is no layout in these tests, so this only guards the styles that were measured in browsers.
+const styles = (file: string): string =>
+  readFileSync(resolve(import.meta.dirname, file), 'utf8').split('<style scoped>')[1]!;
+
+test('the line for "Copied" is there before it, so that no button moves', async () => {
+  const { site } = await open('T1');
+  const lines = main(site).findAll('.copy > .result[role=status]');
+  expect(lines).toHaveLength(4);
+  for (const line of lines) expect(line.text()).toBe('');
+  expect(styles('CopyRow.vue')).toMatch(/\.result \{[^}]*min-height: calc\(var\(--lh\) \* 1em\)/);
+});
+
+test('connector names have room at large text, and the table stays a table (AC-70)', async () => {
+  const css = styles('StationDetails.vue');
+  expect(css).toMatch(/tbody th \{[^}]*min-width: 5em/);
+  expect(css).toMatch(/\.connectors \{[^}]*container-type: inline-size/);
+  expect(css.split('@container (max-width: 17rem)')[1]).toMatch(
+    /tr > :first-child \{[^}]*grid-column: 1 \/ -1/,
+  );
+  // Without these roles, some browsers no longer read it as a table when "display" is changed.
+  const { site } = await open('T1');
+  const table = main(site).get('.connectors table[role=table]');
+  const roles = (row: string): (string | undefined)[] =>
+    table.findAll(`${row}[role=row] > *`).map((cell) => cell.attributes('role'));
+  expect(table.findAll('[role=rowgroup]')).toHaveLength(2);
+  expect(roles('thead tr')).toEqual(['columnheader', 'columnheader', 'columnheader']);
+  expect(roles('tbody tr:first-child')).toEqual(['rowheader', 'cell', 'cell']);
 });
 
 test('Directions has the coordinates as the destination (AC-27)', async () => {

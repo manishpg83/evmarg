@@ -103,7 +103,8 @@ ssh -t <name> sudo bash /srv/evmarg/current/ops/bin/release.sh status
 Only when the server or the job itself is stopped in the middle, for example by a restart, can a version be
 left that was not checked, or a site that is down. The script then never says "Deployed", and the status says
 "THE LAST CHANGE WAS STOPPED BEFORE ITS END". If the current release also "never passed its check", run the
-rollback. Otherwise release the same commit again. After a restore, see "Backup and restore".
+rollback. If it "was healthy", run `deploy/rollback.sh <staging|production> <that commit>`: this sets it up
+and checks it again. Then repeat the change that was stopped. After a restore, see "Backup and restore".
 
 In `/srv/evmarg/releases/`, only folders with the name of a commit are listed and deleted. The 5 last used
 stay. Anything else there is left alone. Do not change files inside a release: the health check compares them

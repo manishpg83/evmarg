@@ -39,10 +39,6 @@ async function copy(): Promise<void> {
 </template>
 
 <style scoped>
-.copy + .copy {
-  margin-top: var(--s-2);
-}
-
 .line {
   display: flex;
   gap: var(--s-2);
@@ -62,7 +58,10 @@ async function copy(): Promise<void> {
   max-width: 50%;
 }
 
+/* The line is there before "Copied" is, so that the buttons below stay where they are. It is also the
+   space between two rows. */
 .result {
+  min-height: calc(var(--lh) * 1em);
   margin: 0;
 }
 </style>

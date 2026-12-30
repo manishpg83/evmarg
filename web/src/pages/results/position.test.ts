@@ -21,6 +21,8 @@ const old = 'Your last results are still shown';
 const messageHeight = 124;
 /** What the ResizeObservers of the page would call. */
 let resized: (() => void)[] = [];
+/** Firefox gives another tiny fraction at each place of the page. */
+let fraction = (): number => 0;
 const isList = (el: Element): boolean => el.matches('div.list');
 const px = (value: string): number => parseFloat(value) || 0;
 
@@ -28,6 +30,7 @@ beforeEach(() => {
   filters.value = firstFilters();
   forgetLastResult();
   resized = [];
+  fraction = () => 0;
   scrollTo(0, 0);
   vi.stubGlobal(
     'ResizeObserver',
@@ -50,7 +53,8 @@ beforeEach(() => {
     if (!isList(this)) return original.call(this);
     const messages = document.querySelectorAll('.messages .message').length;
     const margin = px((this as HTMLElement).style.marginTop);
-    return new DOMRect(0, 260 + messages * messageHeight + margin - scrollY, 400, 8000);
+    const top = 260 + messages * messageHeight + margin + fraction();
+    return new DOMRect(0, top - scrollY, 400, 8000);
   });
   const rects = Reflect.get(Element.prototype, 'getClientRects') as () => DOMRectList;
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
@@ -204,6 +208,57 @@ describe('AC-18: the list is at the same place after Back', () => {
     await vi.waitFor(() => expect(style()).toBe(''), wait);
   });
 });
+
+describe('AC-18: browsers limit how often a page may write to the history', () => {
+  test('so scrolling writes the start of the list once, also in Firefox', slow, async () => {
+    fraction = () => ((scrollY * 7) % 5) * 0.0001 - 0.0002;
+    const opened = await open();
+    const { site, router } = opened;
+    const { history } = router.options;
+    const replace = vi.spyOn(history, 'replace');
+    const kept = () => (history.state.results as { listStart?: number }).listStart;
+    const read = (from: number): void => {
+      for (let step = 0; step < 100; step++) scroll(from + step * 7);
+    };
+    read(300);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(kept()).toBeCloseTo(200, 2);
+    // A real change is still kept, once.
+    await tell(site, 'failed');
+    replace.mockClear();
+    read(300);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(kept()).toBeCloseTo(200 + messageHeight, 2);
+    const before = cards(site);
+    const place = scrollY;
+    await leave(opened);
+    await back(opened);
+    scrollTo(0, place);
+    dispatchEvent(new Event('scroll'));
+    expect(cards(site)).toBeCloseTo(before, 2);
+  });
+});
+
+test(
+  'A list that comes after "No station matches" on return has no gap above it',
+  slow,
+  async () => {
+    const opened = await open();
+    const { site } = opened;
+    await failedChange(site);
+    scroll(1000);
+    await leave(opened);
+    // The kept results are gone, and now nothing matches.
+    mockApi.play();
+    forgetLastResult();
+    filters.value = { ...firstFilters(), connectorTypes: ['TYPE_2'], minPowerKw: 100 };
+    await back(opened);
+    await vi.waitFor(() => expect(text(site)).toContain('No station matches'), wait);
+    filters.value = firstFilters();
+    await vi.waitFor(() => expect(site.findAll('.card').length).toBeGreaterThan(0), wait);
+    expect(site.get('div.list').attributes('style') ?? '').toBe('');
+  },
+);
 
 test('A browser that does not keep the list in place gets help while the driver reads it', async () => {
   const { site } = await open();

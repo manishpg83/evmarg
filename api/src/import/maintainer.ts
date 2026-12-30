@@ -53,11 +53,16 @@ export async function requireMaintainer(
   systemLog(`refused "${command}" for ${printable(account ?? 'an unknown account')}`);
   if (person && changes) {
     const { entity, entityId, reason } = changes;
-    await inTransaction(pool, (client) =>
-      writeAudit(client, { staffId: person.id, reason }, entity, entityId, [
-        { field: 'refused', oldValue: null, newValue: 'not a maintainer' },
-      ]),
-    );
+    try {
+      await inTransaction(pool, (client) =>
+        writeAudit(client, { staffId: person.id, reason }, entity, entityId, [
+          { field: 'refused', oldValue: null, newValue: 'not a maintainer' },
+        ]),
+      );
+    } catch {
+      // Such as when another change runs for too long. The person must still hear the true reason.
+      systemLog('the refusal above could not be written to the audit log');
+    }
   }
   throw new CommandError('notAllowed', 'Your account is not a maintainer. Nothing was changed.');
 }

@@ -40,8 +40,50 @@ test('AC-45, AC-46: every source has its credit, licence and links', async () =>
   expect(text).toContain(
     'Our own checks, and details given by operators with permission to publish',
   );
-  expect(text).toContain('hints about where to visit. We do not show them.');
   expect(text).toContain('© OpenStreetMap contributors');
+});
+
+// The example answer of the contract, so that the test does not depend on the sample data.
+const openChargeMap = {
+  name: 'Open Charge Map',
+  use: 'leads',
+  creditText: 'Open Charge Map contributors',
+  url: 'https://openchargemap.org/',
+  licenceName: 'CC BY 4.0',
+  licenceUrl: 'https://creativecommons.org/licenses/by/4.0/',
+};
+const otherSources = data.aboutData.sources.filter((source) => source.use !== 'leads');
+const answerSources = (sources: object[]) =>
+  mockApi.use(
+    http.get('*/api/v1/about-data', () => HttpResponse.json({ ...data.aboutData, sources })),
+  );
+const leadsText =
+  'We use these records only to choose which stations to visit. We do not show them.';
+
+test('AC-130: Open Charge Map is credited, only to choose which stations to visit', async () => {
+  answerSources([...otherSources, openChargeMap]);
+  const site = await open();
+  const name = site.findAll('main dt').find((term) => term.text() === 'Open Charge Map')!;
+  expect(name.get('a').attributes('href')).toBe('https://openchargemap.org/');
+  const details = name.element.nextElementSibling!;
+  expect([...details.querySelectorAll('p')].map((line) => line.textContent.trim())).toEqual([
+    'Open Charge Map contributors',
+    leadsText,
+    'Licence: CC BY 4.0',
+  ]);
+  expect(details.querySelector('a')?.getAttribute('href')).toBe(
+    'https://creativecommons.org/licenses/by/4.0/',
+  );
+  // The sentence is about leads only, not about our own list or the map.
+  expect(site.get('main').text().split(leadsText)).toHaveLength(2);
+});
+
+test('AC-130: without a record of Open Charge Map the page does not name it', async () => {
+  answerSources(otherSources);
+  const text = (await open()).get('main').text();
+  expect(text).toContain('OpenStreetMap');
+  expect(text).not.toContain('Open Charge Map');
+  expect(text).not.toContain(leadsText);
 });
 
 test('AC-117: the contact address opens a new email', async () => {

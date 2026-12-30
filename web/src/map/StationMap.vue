@@ -111,6 +111,8 @@ const markerGap = { across: 12, down: 20 };
 const edge = { top: 64, bottom: 48, side: 12 };
 /** Between the notice and a marker below it, with room for the ring of the focus */
 const noticeGap = 8;
+/** Between a marker and the edge of the window, with room for the ring of the focus */
+const windowGap = 8;
 
 type Placed = Position & { station: StationSummary };
 
@@ -433,6 +435,8 @@ function covers(over: HTMLElement | null | undefined, marker: HTMLElement): bool
 
 /** Counts the calls of showFocused(). */
 let lastCall = 0;
+/** Its last call. Done once the map no longer moves for the marker. */
+let showing: Promise<void> = Promise.resolve();
 
 /**
  * The marker with the focus must be in sight (WCAG 2.4.11). At the end of the region the map cannot
@@ -456,6 +460,21 @@ async function showFocused(marker: HTMLElement): Promise<void> {
     if (isOver()) return;
   }
   noticeAside.value = notice.value !== '' && covers(noticeBox.value, marker);
+}
+
+/**
+ * Scrolls the page when a part of the marker is outside the window. Not with scrollIntoView(), which
+ * would also scroll the box of the map, away from its buttons.
+ */
+function scrollToMarker(marker: HTMLElement): void {
+  if (!canvas.value) return;
+  const all = canvas.value.getBoundingClientRect();
+  const it = marker.getBoundingClientRect();
+  // What the edge of the map cuts off cannot be scrolled into sight.
+  const top = Math.max(it.top, all.top);
+  const bottom = Math.min(it.bottom, all.bottom);
+  if (bottom <= top || (top >= 0 && bottom <= innerHeight)) return;
+  scrollBy(0, distanceInto(top, bottom, windowGap, innerHeight - windowGap));
 }
 
 async function press({ members }: Group<Placed>): Promise<void> {
@@ -491,12 +510,21 @@ async function close(): Promise<void> {
   await nextTick();
   const marker = id === undefined ? undefined : markerOf(id);
   (marker ?? box.value)?.focus({ preventScroll: true });
+  if (!marker) return;
+  // The focus can move the map, and that can bring the notice, which moves it once more.
+  let last;
+  do {
+    last = showing;
+    await last;
+  } while (last !== showing);
+  // Not when the focus has gone somewhere else in the meantime.
+  if (document.activeElement === marker) scrollToMarker(marker);
 }
 
 function onMarkerFocus(event: FocusEvent): void {
   const marker = event.currentTarget as HTMLElement;
   // Reached with Tab. A press with the finger or mouse must not move the map away from under it.
-  if (marker.matches(':focus-visible')) void showFocused(marker);
+  if (marker.matches(':focus-visible')) showing = showFocused(marker);
 }
 
 // The notice can also come while a marker has the focus. When it goes, nothing has to move.
@@ -505,7 +533,7 @@ watch(
   (now) => {
     if (!now) return;
     const marker = engine.value?.layer.querySelector<HTMLElement>('[data-marker]:focus-visible');
-    if (marker && covers(noticeBox.value, marker)) void showFocused(marker);
+    if (marker && covers(noticeBox.value, marker)) showing = showFocused(marker);
   },
   { flush: 'post' },
 );

@@ -8,6 +8,7 @@ import type { Point } from '../domain/distance.ts';
 import { DataProblem } from '../domain/problems.ts';
 import type { Change } from '../domain/records.ts';
 import { networkKey, slugFrom } from '../domain/text.ts';
+import { printable } from '../import/text.ts';
 import { beforeCommit } from './pool.ts';
 import { loadStates } from './states.ts';
 
@@ -236,7 +237,51 @@ export interface AreaInput extends StateInput {
 }
 
 /**
- * Adds an area as Not yet covered, or changes the one with this slug. It never changes the status.
+ * Refuses all of these areas when one would get another type than we hold, while it is covered or has
+ * any coverage check on record (AC-108, BR-21). Cities and highways have different checks, so an area
+ * could otherwise be Verified by a check that is not valid for it. Names every such area.
+ */
+export async function refuseTypeChanges(
+  client: PoolClient,
+  areas: Pick<AreaInput, 'slug' | 'type'>[],
+): Promise<void> {
+  const { rows } = await client.query<{
+    slug: string;
+    name: string;
+    covered: boolean;
+    checks: string[];
+  }>(
+    `SELECT a.slug, a.name, a.status <> 'not_covered' AS covered,
+       ARRAY(SELECT c.checked_on::text FROM coverage_check c
+             WHERE c.area_id = a.id ORDER BY c.checked_on, c.id) AS checks
+     FROM area a JOIN unnest($1::text[], $2::text[]) AS f (slug, type) ON f.slug = a.slug
+     WHERE f.type <> a.type
+       AND (a.status <> 'not_covered'
+         OR EXISTS (SELECT 1 FROM coverage_check c WHERE c.area_id = a.id))
+     ORDER BY a.slug`,
+    [areas.map(({ slug }) => slug), areas.map(({ type }) => type)],
+  );
+  if (rows.length === 0) return;
+  throw new DataProblem(
+    [
+      'The type of an area cannot change while it is covered or has a coverage check on record ' +
+        '(AC-108). Nothing was changed.',
+      ...rows.map(({ slug, name, covered, checks }) => {
+        const reasons = [
+          ...(covered ? ['it is covered'] : []),
+          ...(checks.length > 0 ? [`it has a coverage check of ${checks.join(', ')}`] : []),
+        ];
+        return `${printable(name, 150)} (${slug}): ${reasons.join(', and ')}.`;
+      }),
+      'If the new type is right, first set the area to not-covered with "evmarg area set-status", ' +
+        'and take back each of its checks with "evmarg area withdraw-check".',
+    ].join('\n  '),
+  );
+}
+
+/**
+ * Adds an area as Not yet covered, or changes the one with this slug. It never changes the status, and
+ * refuses a new type as refuseTypeChanges says. For several areas call that first, with all of them.
  * Call reassignStations when all areas are saved.
  */
 export async function saveArea(client: PoolClient, by: By, area: AreaInput): Promise<Saved> {
@@ -244,6 +289,7 @@ export async function saveArea(client: PoolClient, by: By, area: AreaInput): Pro
     area.state,
   ]);
   if (!rows[0]) throw new DataProblem(`Area ${area.slug}: there is no state "${area.state}".`);
+  await refuseTypeChanges(client, [area]);
   const saved = await saveShape(client, by, 'area', area.slug, {
     state_id: rows[0].id,
     type: area.type,

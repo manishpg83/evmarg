@@ -577,7 +577,8 @@ describe('what drivers get from the API', () => {
   };
 
   test('a hidden station stays hidden after a new import that changes it (AC-87)', async () => {
-    await load('own', {});
+    // BR-18: a changed fact needs a later review than the one we hold.
+    await load('own', { checked_on: daysAgo(1), reviewed_on: daysAgo(1) });
     expect(await status('D1')).toBe(200);
     await change(['station', 'hide', 'D1']);
     await load('own', { name: 'New name' });
@@ -1469,10 +1470,10 @@ describe('recheck list (AC-83)', () => {
   });
 
   test('what "station recheck" promises about the next check is true (T36, m3)', async () => {
-    const load = async (changes: Row) => {
-      const bytes = csvFile([row({ checked_on: today, reviewed_on: today, ...changes })]);
-      const { planCode } = await checkImport(owner, { source: 'own', bytes });
-      const input = { source: 'own', bytes, planCode: planCode! };
+    const load = async (changes: Row, day = today) => {
+      const bytes = csvFile([row({ checked_on: today, reviewed_on: day, ...changes })]);
+      const { planCode } = await checkImport(owner, { source: 'own', bytes, today: day });
+      const input = { source: 'own', bytes, planCode: planCode!, today: day };
       await applyImport(owner, { staffId: 1, reason: 'QA' }, input);
     };
     await load({ checked_on: daysAgo(1), reviewed_on: daysAgo(1) });
@@ -1481,7 +1482,10 @@ describe('recheck list (AC-83)', () => {
     expect(await ids()).not.toContain('D1');
 
     expect((await change(['station', 'recheck', 'D1'])).out).toContain('later date');
-    await load({ name: 'Second check of today' });
+    // Changed facts need a later review (BR-18), so this is imported tomorrow. The check is of today.
+    await load({ name: 'Second check of today' }, addDays(today, 1));
+    const { rows } = await owner.query("SELECT name FROM station_record WHERE source_ref = 'D1'");
+    expect(rows).toEqual([{ name: 'Second check of today' }]);
     expect(await ids()).toContain('D1');
   });
 });

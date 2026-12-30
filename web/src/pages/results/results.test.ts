@@ -59,7 +59,9 @@ async function change(site: VueWrapper, act: () => Promise<unknown>): Promise<vo
 const radius = (site: VueWrapper, km: number) =>
   change(site, () => site.get('[data-radius]').setValue(String(km)));
 
-test('AC-3, AC-4: 10 km at first, with the nearest station first', async () => {
+// The first test also loads the page's code, which takes seconds on a busy computer.
+const slow = { timeout: 20_000 };
+test('AC-3, AC-4: 10 km at first, with the nearest station first', slow, async () => {
   const { site } = await open(device());
   expect(ids(site)).toEqual(['T1', 'T2', 'T8']);
   const select = site.get<HTMLSelectElement>('[data-radius]');
@@ -214,7 +216,6 @@ test('AC-18: one press clears every filter and keeps the radius', async () => {
 });
 
 // It draws 40 stations twice, which took 6.5 seconds on a busy computer.
-const slow = { timeout: 20_000 };
 test('AC-18: Back from a station restores filters, radius, view and length', slow, async () => {
   const { site, router } = await open(device(), 'long-list');
   await change(site, async () => {

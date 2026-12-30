@@ -3,6 +3,8 @@ import type { Visit } from './visit.ts';
 
 /** No longer than this for the router to set the position (scroll.ts), once the list is there. */
 const longestWait = 1000;
+/** In pixels. Nobody sees a smaller move, and any real change above the list is larger. */
+const smallestMove = 1;
 
 /**
  * Keeps the list in its place on the screen when something above it comes, goes or changes, such as a
@@ -38,6 +40,19 @@ export function useListPosition(
     return list.getBoundingClientRect().top - paneTop();
   }
 
+  /**
+   * Undefined at the top of the page, where there is nothing to restore. Each change of "visit" is
+   * written to the browser's history, and browsers limit how often a page may do that. Beyond the
+   * limit a link to a station gets no entry, and Back does not return here. Firefox measures the same
+   * place a tiny fraction of a pixel differently at each scroll, so that must not count as a change.
+   */
+  function remember(start: number | undefined): void {
+    const known = visit.listStart;
+    const same =
+      start !== undefined && known !== undefined && Math.abs(start - known) < smallestMove;
+    if (!same) visit.listStart = start;
+  }
+
   function look(): void {
     if (held !== undefined) return;
     const start = startOf();
@@ -46,8 +61,7 @@ export function useListPosition(
     // the top of the page, where a new message should be seen.
     if (moved && last!.scrolled === scrollY && paneTop() < 0) scrollBy(0, moved);
     last = start === undefined ? undefined : { start, scrolled: scrollY };
-    // At the top of the page there is nothing to restore.
-    visit.listStart = scrollY > 0 ? start : undefined;
+    remember(scrollY > 0 ? start : undefined);
   }
 
   function hold(): void {

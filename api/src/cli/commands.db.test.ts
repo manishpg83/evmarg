@@ -473,9 +473,11 @@ describe('area record-check (section 8.5)', () => {
     expect(code).toBe(0);
     expect(JSON.parse(out)).toMatchObject({ area: slug, passed });
     const { rows } = await pool.query(
-      'SELECT passed, checked_on AS "on" FROM coverage_check ORDER BY id DESC LIMIT 1',
+      `SELECT passed, checked_on AS "on", area_type AS type
+       FROM coverage_check ORDER BY id DESC LIMIT 1`,
     );
-    expect(rows).toEqual([{ passed, on: today }]);
+    const type = slug === 'test-city' ? 'city' : 'highway';
+    expect(rows).toEqual([{ passed, on: today, type }]);
     expect(await audit('area', slug)).toMatchObject([{ staffId: 1, field: 'coverageCheck' }]);
   });
 
@@ -725,8 +727,8 @@ describe('area withdraw-check', () => {
         await pool.query('DELETE FROM coverage_check');
         await pool.query(
           `INSERT INTO coverage_check (area_id, checked_on, sample_size, found, network_count,
-             largest_network_share, passed)
-           SELECT a.id, h.checked_on, 50, h.found, 5, 15, h.found >= 35
+             largest_network_share, passed, area_type)
+           SELECT a.id, h.checked_on, 50, h.found, 5, 15, h.found >= 35, a.type
              FROM area a, unnest($1::date[], $2::int[]) AS h (checked_on, found)
             WHERE a.slug = 'test-city'`,
           [held.map(([days]) => daysAgo(days)), held.map(([, found]) => found)],
@@ -1332,6 +1334,163 @@ describe('totals', () => {
   });
 });
 
+describe('the type of an area (AC-108, BR-21)', () => {
+  const boxes = { 'test-city': [-0.05, 0.25], 'test-highway': [0.25, 0.45], 'test-town': [-1.05, -0.95] }; // prettier-ignore
+  const names = { 'test-city': 'Test City', 'test-highway': 'Test Highway', 'test-town': 'Test Town' }; // prettier-ignore
+  type Slug = keyof typeof boxes;
+  const area = (slug: Slug, type: 'city' | 'highway', name: string = names[slug]) => {
+    const [south, north] = boxes[slug] as [number, number];
+    const ring = [[-0.05, south], [0.05, south], [0.05, north], [-0.05, north], [-0.05, south]]; // prettier-ignore
+    const road = { type: 'LineString', coordinates: [[0, south], [0, north]] }; // prettier-ignore
+    return {
+      type: 'Feature',
+      properties: {
+        ...{ kind: 'area', state: 'test-state', slug, name, type },
+        ...{ ref_name: 'Start', ref_lat: south, ref_lon: 0 },
+        road_line: type === 'highway' ? road : null,
+      },
+      geometry: { type: 'Polygon', coordinates: [ring] },
+    };
+  };
+  /** Runs "geo check" or "geo apply" with these areas as its file. */
+  const geo = async (what: 'check' | 'apply', ...features: object[]) => {
+    const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+    const text = JSON.stringify({ type: 'FeatureCollection', features });
+    Object.defineProperty(process, 'stdin', {
+      configurable: true,
+      value: Readable.from([Buffer.from(text)]),
+    });
+    try {
+      return await (what === 'check' ? evmarg('geo', 'check') : change('geo', 'apply'));
+    } finally {
+      Object.defineProperty(process, 'stdin', stdin);
+    }
+  };
+  const refused = async (named: Slug[], ...features: object[]) => {
+    const before = await everything();
+    const answers = [await geo('check', ...features), await geo('apply', ...features)];
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[0]).toMatchObject({ code: 1, out: '' });
+    for (const [slug, name] of Object.entries(names)) {
+      const isNamed = answers[0]!.err.includes(`${name} (${slug})`);
+      expect([slug, isNamed]).toEqual([slug, named.includes(slug as Slug)]);
+    }
+    expect(await everything()).toBe(before);
+    return answers[0]!.err;
+  };
+  const typeOf = async (slug: Slug) =>
+    (await pool.query('SELECT type, status FROM area WHERE slug = $1', [slug])).rows[0];
+  const addCheck = (slug: Slug, type: string | null, on: string, passed = true) =>
+    pool.query(
+      `INSERT INTO coverage_check (area_id, checked_on, sample_size, found, network_count,
+         largest_network_share, passed, area_type)
+       SELECT id, $2, 20, CASE WHEN $3 THEN 20 ELSE 5 END, 5, 8, $3, $4 FROM area WHERE slug = $1`,
+      [slug, on, passed, type],
+    );
+
+  test('a covered area keeps its type, and the rest of the file is not saved either (B9)', async () => {
+    const err = await refused(
+      ['test-city'],
+      area('test-town', 'city', 'New Town'),
+      area('test-city', 'highway'),
+    );
+    expect(err).toContain(`it is covered, and it has a coverage check of ${daysAgo(9)}.`);
+  });
+
+  test('every such area is named, also one that is only Partly covered', async () => {
+    await refused(
+      ['test-city', 'test-highway'],
+      area('test-highway', 'city'),
+      area('test-town', 'highway'),
+      area('test-city', 'highway'),
+    );
+  });
+
+  test('a check on record keeps the type, until it is withdrawn (B10, B11)', async () => {
+    await change('area', 'record-check', 'test-town', ...cityCheck());
+    const err = await refused(['test-town'], area('test-town', 'highway'));
+    expect(err).toContain(`Test Town (test-town): it has a coverage check of ${today}.`);
+
+    expect((await change('area', 'withdraw-check', 'test-town', '--on', today)).code).toBe(0);
+    expect((await geo('check', area('test-town', 'highway'))).code).toBe(0);
+    expect(await typeOf('test-town')).toEqual({ type: 'city', status: 'not_covered' });
+    expect((await geo('apply', area('test-town', 'highway'))).code).toBe(0);
+    expect(await typeOf('test-town')).toEqual({ type: 'highway', status: 'not_covered' });
+  });
+
+  test.each([
+    ['failed', 'city', daysAgo(1), false],
+    ['expired', 'city', daysAgo(400), true],
+    ['made for the new type', 'highway', daysAgo(1), true],
+    ['of unknown type', null, daysAgo(1), true],
+  ])('a check that is %s keeps the type too', async (_, type, on, passed) => {
+    await addCheck('test-town', type, on, passed);
+    await refused(['test-town'], area('test-town', 'highway'));
+  });
+
+  test('other changes of a covered area are still saved', async () => {
+    expect((await geo('apply', area('test-city', 'city', 'Renamed'))).code).toBe(0);
+    expect(await areaOf('test-city')).toMatchObject({ name: 'Renamed', status: 'verified' });
+  });
+
+  test.each(['highway', null])('set-status does not count a check for %s', async (type) => {
+    await addCheck('test-town', type, today);
+    const before = await everything();
+    const { code, err } = await change('area', 'set-status', 'test-town', 'verified');
+    expect([code, err]).toEqual([
+      1,
+      expect.stringContaining('no coverage check is recorded for a city area'),
+    ]);
+    expect(await everything()).toBe(before);
+    // Nor does a newer one stand in the way of one that counts.
+    await change('area', 'record-check', 'test-town', ...cityCheck('40', daysAgo(3)));
+    expect((await change('area', 'set-status', 'test-town', 'verified')).code).toBe(0);
+    expect(await areaOf('test-town')).toMatchObject({ verifiedOn: daysAgo(3) });
+  });
+
+  test.each(['highway', null])('launch-check does not count a check for %s', async (type) => {
+    const sm9 = async () => {
+      const { conditions } = JSON.parse((await evmarg('launch-check', '--json')).out);
+      return conditions.find(({ id }: { id: string }) => id === 'SM-9');
+    };
+    expect(await sm9()).toMatchObject({ met: true });
+    await pool.query('UPDATE coverage_check SET area_type = $1', [type]);
+    expect(await sm9()).toEqual({
+      ...{ id: 'SM-9', met: false },
+      detail: 'Test City: no coverage check is recorded for a city area',
+    });
+  });
+
+  test.each(['highway', null])('one for %s does not replace a withdrawn check', async (type) => {
+    // One is newer, and one is of the same day as the check that gives the date.
+    await pool.query('DELETE FROM coverage_check');
+    await addCheck('test-city', type, daysAgo(9));
+    await addCheck('test-city', 'city', daysAgo(9));
+    await addCheck('test-city', type, daysAgo(2));
+    const withdraw = (on: string) => change('area', 'withdraw-check', 'test-city', '--on', on);
+    const before = await everything();
+    const { code, err } = await withdraw(daysAgo(9));
+    expect([code, err]).toEqual([1, expect.stringContaining('no coverage check is recorded')]);
+    expect(await everything()).toBe(before);
+
+    // But such a check can be taken back itself, and that moves no date.
+    expect((await withdraw(daysAgo(2))).code).toBe(0);
+    expect(await areaOf('test-city')).toMatchObject({ verifiedOn: daysAgo(9) });
+    await change('area', 'record-check', 'test-city', ...cityCheck('40', daysAgo(5)));
+    expect((await withdraw(daysAgo(9))).code).toBe(0);
+    // The one left of that day does not count, so the date is of the check that does.
+    expect(await areaOf('test-city')).toMatchObject({ verifiedOn: daysAgo(5) });
+  });
+
+  test('a check that never counted can go from a Verified area without one that does', async () => {
+    await pool.query('UPDATE coverage_check SET area_type = NULL');
+    await addCheck('test-city', null, daysAgo(2));
+    const { code, out } = await change('area', 'withdraw-check', 'test-city', '--on', daysAgo(2));
+    expect([code, out]).toEqual([0, expect.stringContaining('Change it within 7 days (BR-21)')]);
+    expect(await areaOf('test-city')).toMatchObject({ verifiedOn: daysAgo(9) });
+  });
+});
+
 describe('launch-check (BR-16)', () => {
   const missing = async () => {
     const { code, out } = await evmarg('launch-check', '--json');
@@ -1346,7 +1505,7 @@ describe('launch-check (BR-16)', () => {
     expect(await missing()).toEqual([
       'SM-11: Test City: 3 of 60 visible car stations checked in the last 180 days',
       'BR-16: First highway stretch, Test Highway: Partly covered, needs Verified',
-      'SM-12: Test Highway: no coverage check is recorded',
+      'SM-12: Test Highway: no coverage check is recorded for a highway stretch',
       'SM-12: Test Highway: 1 of 8 visible car stations checked in the last 180 days',
       'SM-12: Test Highway: those stations are from 1 of 3 networks',
       expect.stringContaining('SM-7: 1 of 5 networks'),

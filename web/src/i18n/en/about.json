@@ -26,7 +26,7 @@
     "loading": "Loading sources and credits",
     "failed": "Something went wrong on our side, so we could not load the sources and credits. Try again in a moment.",
     "licence": "Licence: {licence}",
-    "leads": "We use these records as hints about where to visit. We do not show them.",
+    "leads": "We use these records only to choose which stations to visit. We do not show them.",
     "map": "Used for our map and our list of places. We host both ourselves.",
     "placeList": "Download our list of places (CSV)",
     "placeListLicence": "Our list of places has the same licence."

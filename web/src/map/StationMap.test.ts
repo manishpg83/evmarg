@@ -608,6 +608,103 @@ describe('WCAG 2.4.11: a marker that gets the focus is in sight', () => {
     expect(part.find('.popup').exists()).toBe(true);
   });
 
+  describe('closing the pop-up', () => {
+    const scrolls = vi.fn();
+    /** Where the map starts in the window. The other places are counted from there. */
+    let mapTop: number;
+    beforeEach(() => {
+      mapTop = 0;
+      scrolls.mockClear();
+      vi.stubGlobal('innerHeight', 360);
+      vi.stubGlobal('scrollBy', (right: number, down: number) => {
+        scrolls(right, down);
+        mapTop -= down;
+      });
+    });
+    /** Opening it moves the map. Afterwards the marker is where "places" had it. */
+    async function openPopup(drawn = false): Promise<void> {
+      const place: Place = [...places.marker];
+      await open();
+      markers()[0]!.click();
+      await flushPromises();
+      places.marker = place;
+      pans.mockClear();
+      if (drawn) moveWhenDrawn();
+      const spy = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+      const measure = spy.getMockImplementation()!;
+      spy.mockImplementation(function (this: HTMLElement) {
+        const { x, y, width, height } = measure.call(this);
+        return new DOMRect(x, y + mapTop, width, height);
+      });
+    }
+    async function closeWith(how: 'Enter' | 'Escape'): Promise<void> {
+      if (how === 'Enter') document.querySelector<HTMLElement>('.popup .close')!.click();
+      else document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await flushPromises();
+      expect(document.querySelector('.popup')).toBeNull();
+      expect(document.activeElement).toBe(markers()[0]);
+    }
+    const inWindow = () => mapTop + top();
+
+    test.each([
+      ['above the window', -272, 8],
+      ['partly above the window', -210, 8],
+      ['below the window', 200, 360 - 8 - 44],
+    ])('scrolls the page to its marker %s', async (_, start, end) => {
+      await openPopup();
+      mapTop = start;
+      await closeWith('Enter');
+      expect(inWindow()).toBe(end);
+      expect(scrolls).toHaveBeenCalledTimes(1);
+      expect(pans).not.toHaveBeenCalled();
+    });
+
+    test('also when the marker has kept the focus', async () => {
+      await openPopup();
+      await focus(0);
+      places.marker = [40, 200, 156, 44];
+      mapTop = -272;
+      await closeWith('Escape');
+      expect(inWindow()).toBe(8);
+    });
+
+    test.each([
+      ['at the top edge', -200],
+      ['at the bottom edge', 360 - 200 - 44],
+      ['in the middle', -50],
+    ])('does not scroll when its marker is in sight %s', async (_, start) => {
+      await openPopup();
+      mapTop = start;
+      await closeWith('Enter');
+      expect(scrolls).not.toHaveBeenCalled();
+    });
+
+    test('scrolls to where the marker is after the map has moved for it', async () => {
+      // Under the buttons, which the map moves it away from.
+      places.marker = [40, 10, 156, 44];
+      await openPopup(true);
+      fake.panBy = (right, down) => {
+        pans(right, down);
+        const world = 512 * 2 ** fake.view.zoom;
+        const { x, y, zoom } = fake.view;
+        fake.moveTo({ x: x + right / world, y: y + down / world, zoom });
+      };
+      mapTop = -100;
+      await closeWith('Enter');
+      expect(pans.mock.calls).toEqual([[0, 10 - 64]]);
+      expect(scrolls).toHaveBeenCalledTimes(1);
+      expect(inWindow()).toBeCloseTo(8);
+    });
+
+    test('does not scroll for what the edge of the map cuts off', async () => {
+      await openPopup();
+      room = { up: 0, down: 0 };
+      places.marker = [40, -20, 156, 44];
+      await closeWith('Enter');
+      expect(scrolls).not.toHaveBeenCalled();
+    });
+  });
+
   test('AC-45: the map moves it above the credit, however high that is', async () => {
     await open();
     creditHeight = 130;

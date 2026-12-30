@@ -451,6 +451,31 @@ describe('areas', () => {
     ]);
   });
 
+  test('saveArea keeps the type of an area that is covered or was checked (AC-108)', async () => {
+    const road = { type: 'LineString' as const, coordinates: [[0, 0], [0, 0.1]] }; // prettier-ignore
+    const asHighway = (area: ReturnType<typeof town>) =>
+      change((c) => saveArea(c, by, { ...area, type: 'highway', roadLine: road }));
+    await expect(asHighway(city(0.25))).rejects.toThrow('Test City (test-city): it is covered');
+    await change((c) => setAreaStatus(c, by, 'test-city', 'not_covered'));
+    await expect(asHighway(city(0.25))).rejects.toThrow('it has a coverage check of 2026-12-14.');
+    expect(await history('area', 'test-city')).toMatchObject([
+      { field: 'status' },
+      { field: 'verifiedOn' },
+    ]);
+    // Never covered and never checked, so nothing depends on its type.
+    expect(await asHighway(town(-0.95))).toBe('changed');
+    expect(await history('area', 'test-town')).toContainEqual({
+      ...{ field: 'type', oldValue: 'city', newValue: 'highway' },
+    });
+  });
+
+  test('the reference data says for which type each check was made', async () => {
+    const { rows } = await pool.query(
+      `SELECT a.slug, c.area_type AS type FROM coverage_check c JOIN area a ON a.id = c.area_id`,
+    );
+    expect(rows).toEqual([{ slug: 'test-city', type: 'city' }]);
+  });
+
   test('an area verified today is saved, and one verified tomorrow is refused', async () => {
     const verify = (date: string) =>
       change((c) => setAreaStatus(c, by, 'test-town', 'verified', date, today));

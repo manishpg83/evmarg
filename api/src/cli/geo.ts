@@ -5,6 +5,7 @@ import type { LineString, MultiLineString } from 'geojson';
 import type { Pool, PoolClient } from 'pg';
 import {
   reassignStations,
+  refuseTypeChanges,
   saveArea,
   saveState,
   type AreaInput,
@@ -176,6 +177,7 @@ interface GeoResult extends Reassigned {
 }
 
 export async function saveGeo(client: PoolClient, by: By, file: GeoFile): Promise<GeoResult> {
+  await refuseTypeChanges(client, file.areas);
   const states: GeoResult['states'] = [];
   const areas: GeoResult['areas'] = [];
   for (const state of file.states) {

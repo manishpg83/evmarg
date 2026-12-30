@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { RouterLink, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, RouterLink, useRouter } from 'vue-router';
 import type { Place } from '../../app/api/client.ts';
 import BaseButton from '../../app/components/BaseButton.vue';
 import BaseIcon from '../../app/components/BaseIcon.vue';
@@ -26,8 +26,10 @@ const {
 } = useLocation((lat, lon) => open({ kind: 'device', lat, lon }));
 /** "Use my location" was pressed without a connection. */
 const offline = ref(false);
-/** Goes up with each press of "Search" and "Use my location", so that Search sees a later one. */
+/** Goes up with each press that starts a search, so that a running Search sees a later one. */
 let pressed = 0;
+/** Set while the results page loads. "before" is the origin to go back to if that is stopped. */
+let opening: { before: SearchOrigin | null } | undefined;
 /** "Search" was pressed with fewer than 3 letters. */
 const tooShort = ref(false);
 
@@ -40,15 +42,39 @@ const repeated = computed(() => {
 
 function open(origin: SearchOrigin): void {
   cancel();
+  pressed++;
+  const mine = (opening = { before: opening ? opening.before : searchOrigin.value });
   searchOrigin.value = origin;
-  // App.vue says so when the page cannot be opened.
-  router.push({ name: 'search' }).catch(() => undefined);
+  router
+    .push({ name: 'search' })
+    // App.vue says so when the page cannot be opened. Its "Try again" needs the origin.
+    .catch(() => undefined)
+    .finally(() => {
+      if (opening === mine) opening = undefined;
+    });
+}
+// Another link was pressed while the results page loads. That page is not ours to stop.
+onBeforeRouteLeave((to) => {
+  if (to.name !== 'search') opening = undefined;
+});
+
+/** The driver chose something else: stops the search for the location and the opening of results. */
+function overrule(): void {
+  cancel();
+  if (!opening) return;
+  searchOrigin.value = opening.before;
+  opening = undefined;
+  // The router drops the page it is loading when it is sent somewhere else, also to where it is.
+  void router.push(router.currentRoute.value.fullPath);
 }
 const choose = ({ id, name }: Place): void => open({ kind: 'place', placeId: id, name });
 
 function locate(): void {
   pressed++;
   if (location.value === 'finding') return;
+  // The results for the position are already loading, so there is nothing to find again.
+  if (opening && searchOrigin.value?.kind === 'device') return;
+  overrule();
   offline.value = !navigator.onLine;
   if (!offline.value) find();
 }
@@ -63,7 +89,7 @@ async function locateAgain(): Promise<void> {
   await keepFocus(() => document.querySelector<HTMLElement>(useButton));
 }
 async function searchAgain(): Promise<void> {
-  cancel();
+  overrule();
   if (await search()) await keepFocus(() => field.value);
 }
 
@@ -73,12 +99,12 @@ function type(event: Event): void {
   tooShort.value = false;
   offline.value = false;
   // The driver chose the other way to search. A position must not take them away from it.
-  cancel();
+  overrule();
 }
 
 async function submit(): Promise<void> {
   // The later press wins, also when the driver still has to choose or type more.
-  cancel();
+  overrule();
   tooShort.value = !longEnough.value;
   if (tooShort.value) return;
   const mine = ++pressed;

@@ -216,7 +216,7 @@
       {
         "name": "Open Charge Map",
         "use": "leads",
-        "creditText": "[Wording to be confirmed]",
+        "creditText": "Open Charge Map contributors",
         "url": "https://openchargemap.org/",
         "licenceName": "CC BY 4.0",
         "licenceUrl": "https://creativecommons.org/licenses/by/4.0/"

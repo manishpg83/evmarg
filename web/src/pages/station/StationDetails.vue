@@ -131,22 +131,23 @@ const reportSubject = computed(() =>
 
   <div class="columns">
     <div>
-      <section class="box">
+      <section class="box connectors">
         <h2 id="station-connectors">{{ t('station.connectors.title') }}</h2>
-        <table aria-labelledby="station-connectors">
-          <thead>
-            <tr>
-              <th scope="col">{{ t('station.connectors.type') }}</th>
-              <th scope="col">{{ t('station.connectors.power') }}</th>
-              <th scope="col">{{ t('station.connectors.quantity') }}</th>
+        <!-- The roles keep it a table for screen readers when the styles below change "display". -->
+        <table role="table" aria-labelledby="station-connectors">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">{{ t('station.connectors.type') }}</th>
+              <th role="columnheader" scope="col">{{ t('station.connectors.power') }}</th>
+              <th role="columnheader" scope="col">{{ t('station.connectors.quantity') }}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             <!-- The same type can be there twice, with different powers. -->
-            <tr v-for="(connector, index) in station.connectors" :key="index">
-              <th scope="row">{{ connector.label }}</th>
-              <td>{{ text.power(connector.powerKw) }}</td>
-              <td>{{ connector.quantity ?? t('app.station.notKnown') }}</td>
+            <tr v-for="(connector, index) in station.connectors" :key="index" role="row">
+              <th role="rowheader" scope="row">{{ connector.label }}</th>
+              <td role="cell">{{ text.power(connector.powerKw) }}</td>
+              <td role="cell">{{ connector.quantity ?? t('app.station.notKnown') }}</td>
             </tr>
           </tbody>
         </table>
@@ -294,10 +295,10 @@ td {
   vertical-align: top;
 }
 
-/* A long name wraps instead of making the page wider than the screen. The width keeps "Type" and
-   "CCS2" whole at 360 px with text at 200%. */
+/* A long name wraps instead of making the page wider than the screen. The width keeps "CHAdeMO", the
+   longest word in our names, whole. */
 tbody th {
-  min-width: 2.65em;
+  min-width: 5em;
   overflow-wrap: anywhere;
 }
 
@@ -309,6 +310,40 @@ thead th {
   border: 0;
   color: var(--c-muted);
   font-size: var(--t-s);
+}
+
+.connectors {
+  container-type: inline-size;
+}
+
+/* With large text on a phone three columns do not fit. The name then has a line of its own. */
+@container (max-width: 17rem) {
+  table,
+  thead,
+  tbody {
+    display: block;
+  }
+
+  tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--c-line);
+  }
+
+  thead tr {
+    border: 0;
+  }
+
+  th,
+  td {
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  tr > :first-child {
+    grid-column: 1 / -1;
+    padding: var(--s-2) 0 0;
+  }
 }
 
 dl {

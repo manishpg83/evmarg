@@ -192,8 +192,8 @@ async function add(client: PoolClient, name: string, today: string): Promise<voi
       if (status === 'verified') {
         await client.query(
           `INSERT INTO coverage_check (area_id, checked_on, sample_size, found, network_count,
-             largest_network_share, passed)
-           SELECT id, $2, 50, 40, 5, 15, true FROM area WHERE slug = $1`,
+             largest_network_share, passed, area_type)
+           SELECT id, $2, 50, 40, 5, 15, true, type FROM area WHERE slug = $1`,
           [area.slug, daysAgo(verifiedDaysAgo)],
         );
       }

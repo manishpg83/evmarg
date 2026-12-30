@@ -27,6 +27,8 @@ afterAll(() => pool.end());
 const check = (bytes: Buffer, day = today) =>
   checkImport(pool, { source: 'own', bytes, today: day });
 const checkRows = (...rows: Row[]) => check(csvFile(rows));
+/** BR-18: a changed fact of a station that we hold needs a later review. t21-facts tests the rule. */
+const again: Row = { reviewed_on: today };
 const applyBytes = (bytes: Buffer, planCode: string, day = today) =>
   applyImport(pool, by, { source: 'own', bytes, planCode, today: day });
 async function apply(...rows: Row[]) {
@@ -293,9 +295,9 @@ describe('AC-31: the report', () => {
     const near = { station_id: 'D2', latitude: '0.1201' };
     const from = Date.now();
     const report = await apply(
-      { ...rows[0], name: 'Other name' },
-      { ...rows[1], name: 'Other name' },
-      { ...rows[2], status: 'Removed' },
+      { ...rows[0], ...again, name: 'Other name' },
+      { ...rows[1], ...again, name: 'Other name' },
+      { ...rows[2], ...again, status: 'Removed' },
       rows[3]!,
       row({ station_id: 'D1', latitude: '0.12' }),
       row(near),
@@ -430,7 +432,7 @@ describe('AC-81: a cell that only looks filled in', () => {
 describe('AC-116: a note that was published before', () => {
   test('is taken away when the new one breaks the rule, and the report says so', async () => {
     await apply(row({ finding_note: 'Basement 2' }));
-    const report = await apply(row({ finding_note: 'Call the guard on 00000 00000' }));
+    const report = await apply(row({ ...again, finding_note: 'Call the guard on 00000 00000' }));
     expect(report.notesLeftOut).toEqual([{ id: 'D1', reason: expect.any(String) }]);
     expect(reportText(report)).toMatch(/D1: the note has 7 or more digits/);
     expect((await station('D1'))!.findingNote).toBeNull();
@@ -590,7 +592,7 @@ describe('AC-80: the sheet', () => {
 
 describe('BR-9 and AC-86', () => {
   const removed = (rows: Row[], count: number) =>
-    rows.map((cells, i) => (i < count ? { ...cells, status: 'Removed' } : cells));
+    rows.map((cells, i) => (i < count ? { ...cells, ...again, status: 'Removed' } : cells));
 
   test('20% is applied and one more station is refused, with nothing saved', async () => {
     const rows = many(12); // With 8 reference stations that are not removed: 20.
@@ -610,9 +612,12 @@ describe('BR-9 and AC-86', () => {
     await pool.query("UPDATE station_record SET status = 'removed' WHERE source_id = 1");
     const rows = many(5);
     await apply(...rows.slice(0, 4));
-    expect((await checkRows({ ...rows[0], status: 'Removed' })).report.refusals).toHaveLength(1);
+    const first = { ...rows[0], ...again, status: 'Removed' };
+    expect((await checkRows(first)).report.refusals).toEqual([
+      expect.stringContaining('more than 20%'),
+    ]);
     await apply(rows[4]!);
-    expect((await checkRows({ ...rows[0], status: 'Removed' })).report.refusals).toEqual([]);
+    expect((await checkRows(first)).report).toMatchObject({ refusals: [], counts: { removed: 1 } });
   });
 
   test('a file with one station removes none of the others', async () => {
@@ -654,7 +659,7 @@ describe('AC-78: possible duplicates', () => {
   test('a published station that moves next to another stays visible and is flagged', async () => {
     const rows = [row(), row({ station_id: 'D2', latitude: '0.12' })];
     await apply(...rows);
-    const report = await apply(rows[0]!, { ...rows[1], latitude: at(10) });
+    const report = await apply(rows[0]!, { ...rows[1], ...again, latitude: at(10) });
     expect(report.counts).toMatchObject({ possibleDuplicates: 2, changed: 1 });
     expect(await visible('D1')).toBe(true);
     expect(await visible('D2')).toBe(true);
@@ -699,7 +704,7 @@ describe('AC-35: history', () => {
       access: 'Private',
       charging_points: '3',
     };
-    await apply(row({ ...change, connector_1_power_kw: '30' }));
+    await apply(row({ ...change, ...again, connector_1_power_kw: '30' }));
     const { rows } = await pool.query(
       `SELECT field, old_value, new_value, staff_id, reason, at > now() - interval '5 min' AS recent
        FROM audit_log WHERE entity = 'station' AND entity_id = 'D1' AND field <> 'added' ORDER BY 1`,
@@ -709,6 +714,12 @@ describe('AC-35: history', () => {
       { field: 'access', old_value: 'open', new_value: 'private', ...rest },
       { field: 'address', old_value: row().address, new_value: 'Address 2', ...rest },
       { field: 'chargingPoints', old_value: '2', new_value: '3', ...rest },
+      {
+        field: 'check',
+        old_value: 'in_person 2026-12-20, reviewed 2026-12-21, evidence test-evidence',
+        new_value: `in_person 2026-12-20, reviewed ${today}, evidence test-evidence`,
+        ...rest,
+      },
       { field: 'connectors', old_value: 'CCS2 60 kW x2', new_value: 'CCS2 30 kW x2', ...rest },
       { field: 'name', old_value: row().name, new_value: 'Name 2', ...rest },
     ]);

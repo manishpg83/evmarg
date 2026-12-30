@@ -66,23 +66,29 @@ interface CoverageCheck {
   current: boolean;
 }
 
-/** The newest one counts. Two of the same day: the one that was entered last. */
+const typeName: Record<Area['type'], string> = { city: 'city area', highway: 'highway stretch' };
+
+/**
+ * The newest one counts. Two of the same day: the one that was entered last. One that was recorded for
+ * the other type of area, or for a type we do not know, never counts (AC-108, BR-21).
+ */
 async function latestCheck(
   client: PoolClient,
-  areaId: number,
+  { id, type }: AreaFound,
   today: string,
 ): Promise<CoverageCheck | null> {
   const { rows } = await client.query<CoverageCheck>(
     `SELECT checked_on AS "checkedOn", sample_size AS sample, found, passed,
        checked_on >= $2::date - interval '6 months' AS current
-     FROM coverage_check WHERE area_id = $1 ORDER BY checked_on DESC, id DESC LIMIT 1`,
-    [areaId, today],
+     FROM coverage_check WHERE area_id = $1 AND area_type = $3
+     ORDER BY checked_on DESC, id DESC LIMIT 1`,
+    [id, today, type],
   );
   return rows[0] ?? null;
 }
 
-function checkText(check: CoverageCheck | null): string {
-  if (!check) return 'no coverage check is recorded';
+function checkText(check: CoverageCheck | null, type: Area['type']): string {
+  if (!check) return `no coverage check is recorded for a ${typeName[type]}`;
   const { checkedOn, found, sample, passed, current } = check;
   const age = current ? '' : ', but it is older than 6 months';
   return `coverage check of ${checkedOn}: ${found} of ${sample} found, ${passed ? 'passed' : 'not passed'}${age}`;
@@ -103,12 +109,12 @@ export async function verifiedConditions(
   today: string,
 ): Promise<Condition[]> {
   const city = area.type === 'city';
-  const check = await latestCheck(client, area.id, today);
+  const check = await latestCheck(client, area, today);
   const conditions: Condition[] = [
     {
       id: city ? 'SM-9' : 'SM-12',
       met: check !== null && check.passed && check.current,
-      detail: `${area.name}: ${checkText(check)}`,
+      detail: `${area.name}: ${checkText(check, area.type)}`,
     },
   ];
   if (city && !area.first) return conditions;
@@ -161,7 +167,6 @@ function checkSample(type: Area['type'], { sample, found, networks, largest }: S
     throw new BadInput('These numbers do not fit together. Count the sample again.');
   }
   const rule = sampleRules[type];
-  const kind = type === 'city' ? 'city area' : 'highway stretch';
   const broken = [
     sample > rule.most && `at most ${rule.most} stations`,
     sample < rule.least && `at least ${rule.least} stations`,
@@ -170,7 +175,7 @@ function checkSample(type: Area['type'], { sample, found, networks, largest }: S
   ].filter((text) => text !== false);
   if (broken.length > 0) {
     throw new DataProblem(
-      `This is not a valid coverage check. The sample of a ${kind} needs ${broken.join(' and ')} ` +
+      `This is not a valid coverage check. The sample of a ${typeName[type]} needs ${broken.join(' and ')} ` +
         '(requirements, section 8.5). Nothing was recorded.',
     );
   }
@@ -189,8 +194,8 @@ async function recordCheck(client: PoolClient, by: By, slug: string, input: Samp
   const passed = found * 10 >= sample * 7;
   await client.query(
     `INSERT INTO coverage_check (area_id, checked_on, sample_size, found, network_count,
-       largest_network_share, passed) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [area.id, on, sample, found, networks, largest, passed],
+       largest_network_share, passed, area_type) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [area.id, on, sample, found, networks, largest, passed, area.type],
   );
   await writeAudit(client, by, 'area', slug, [
     { field: 'coverageCheck', oldValue: null, newValue: loggedCheck(input, passed) },
@@ -211,17 +216,20 @@ function checkLines(result: Awaited<ReturnType<typeof recordCheck>>): string[] {
   return lines;
 }
 
-/** What an area has left: a passed check of the day that drivers see, and any that still counts. */
+/**
+ * What an area has left, of the passed checks for its type: one of the day that drivers see, and one
+ * that is not older than 6 months.
+ */
 async function passesHeld(
   client: PoolClient,
-  { id, verifiedOn }: AreaFound,
+  { id, type, verifiedOn }: AreaFound,
   today: string,
 ): Promise<{ ofShownDate: boolean; current: boolean }> {
   const { rows } = await client.query<{ ofShownDate: boolean; current: boolean }>(
     `SELECT coalesce(bool_or(checked_on = $2), false) AS "ofShownDate",
        coalesce(bool_or(checked_on >= $3::date - interval '6 months'), false) AS current
-     FROM coverage_check WHERE area_id = $1 AND passed`,
-    [id, verifiedOn, today],
+     FROM coverage_check WHERE area_id = $1 AND passed AND area_type = $4`,
+    [id, verifiedOn, today, type],
   );
   return rows[0]!;
 }
@@ -236,28 +244,34 @@ async function passesHeld(
  *   because it also judges the other conditions.
  * - The last passed check that is not older than 6 months stays, also when the date is of an older one.
  * - All others may go, because the area does not stand on them.
+ *
+ * Any check can be taken back, also one that does not count for the type of the area. Only one that
+ * counts can take the place of another.
  */
 async function withdrawCheck(client: PoolClient, by: By, slug: string, on: string) {
   const area = await findArea(client, slug);
   const today = dateInIndia();
-  const { rows } = await client.query<Omit<Sample, 'on'> & { passed: boolean; current: boolean }>(
+  const { rows } = await client.query<
+    Omit<Sample, 'on'> & { passed: boolean; current: boolean; counted: boolean }
+  >(
     `DELETE FROM coverage_check WHERE id = (
        SELECT max(id) FROM coverage_check WHERE area_id = $1 AND checked_on = $2)
      RETURNING sample_size AS sample, found, network_count AS networks,
        largest_network_share AS largest, passed,
-       checked_on >= $3::date - interval '6 months' AS current`,
-    [area.id, on, today],
+       checked_on >= $3::date - interval '6 months' AS current,
+       area_type IS NOT DISTINCT FROM $4 AS counted`,
+    [area.id, on, today, area.type],
   );
-  const newest = await latestCheck(client, area.id, today);
+  const newest = await latestCheck(client, area, today);
   if (!rows[0]) {
     throw new DataProblem(
-      `${area.name} has no coverage check of ${on}. The newest: ${checkText(newest)}.`,
+      `${area.name} has no coverage check of ${on}. The newest: ${checkText(newest, area.type)}.`,
     );
   }
-  const { passed, current, ...numbers } = rows[0];
+  const { passed, current, counted, ...numbers } = rows[0];
   const input = { on, ...numbers };
   const usable = newest !== null && newest.passed && newest.current;
-  const { name, status } = area;
+  const { name, type, status } = area;
   const left = await passesHeld(client, area, today);
   const refuse = (reason: string): never => {
     throw new DataProblem(
@@ -272,14 +286,14 @@ async function withdrawCheck(client: PoolClient, by: By, slug: string, on: strin
       ].join('\n  '),
     );
   };
-  const replaced = status === 'verified' && passed && !left.ofShownDate;
+  const replaced = status === 'verified' && passed && on === area.verifiedOn && !left.ofShownDate;
   if (replaced && !usable) {
     refuse(
       `Drivers see ${name} as Verified with the date of this check, and what is left cannot take ` +
-        `its place: ${checkText(newest)}.`,
+        `its place: ${checkText(newest, area.type)}.`,
     );
   }
-  if (status === 'verified' && passed && current && !left.current) {
+  if (status === 'verified' && passed && counted && current && !left.current) {
     refuse(
       `${name} is Verified, and this is its last passed check that is not older than 6 months.`,
     );
@@ -298,17 +312,28 @@ async function withdrawCheck(client: PoolClient, by: By, slug: string, on: strin
   }
   const withdrawn = { ...input, passed };
   return {
-    ...{ area: slug, name, status, verifiedOn, dateMoved: replaced, withdrawn, newest, usable },
+    ...{
+      area: slug,
+      name,
+      type,
+      status,
+      verifiedOn,
+      dateMoved: replaced,
+      withdrawn,
+      newest,
+      usable,
+    },
     ...{ unmet, ...reassigned },
   };
 }
 
 function withdrawnLines(result: Awaited<ReturnType<typeof withdrawCheck>>): string[] {
-  const { area, name, status, verifiedOn, dateMoved, withdrawn, newest, usable, unmet } = result;
+  const { area, name, type, status, verifiedOn, dateMoved, withdrawn, newest, usable, unmet } =
+    result;
   const { on, found, sample } = withdrawn;
   const lines = [
     `${name}: the coverage check of ${on} (${found} of ${sample} found) is withdrawn. It stays in the history.`,
-    `What counts now: ${checkText(newest)}.`,
+    `What counts now: ${checkText(newest, type)}.`,
     `The status is still ${statusName[status]}${verifiedOn === null ? '' : `, verified on ${verifiedOn}`}.`,
   ];
   if (dateMoved) lines.push(`That is the date drivers see now. ${within5Minutes}`);
@@ -349,7 +374,7 @@ async function changeStatus(
   };
   let verifiedOn: string | null = null;
   if (status === 'verified') {
-    const check = await latestCheck(client, area.id, today);
+    const check = await latestCheck(client, area, today);
     if (!check?.passed || !check.current) {
       // The numbers of stations mean nothing yet: drivers may not see any of them until the change.
       const [coverage] = await verifiedConditions(client, area, today);

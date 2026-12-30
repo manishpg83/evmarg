@@ -17,6 +17,7 @@ import {
   signedInAccount,
   withDatabase,
 } from './maintainer.ts';
+import { columns, type Column } from './columns.ts';
 import { reportText } from './report.ts';
 import { applyImport, checkImport, ImportRefused } from './run.ts';
 import { csvFile, row, today, type Row } from './testing.ts';
@@ -31,7 +32,10 @@ afterAll(() => pool.end());
 const own = async (id: string) =>
   (await records.heldStations(pool, 'own')).find((station) => station.id === id);
 
-/** A reference station as a row of the sheet, so that importing it changes nothing. */
+/**
+ * A reference station as a row of the sheet, so that importing it changes nothing. With changes it was
+ * reviewed again today, because a changed fact needs that (BR-18).
+ */
 async function sheetRow(id: string, changes: Row = {}): Promise<Row> {
   const held = (await own(id))!;
   const connectors = held.connectors.map(({ type, quantity, powerKw }, index) => ({
@@ -54,7 +58,7 @@ async function sheetRow(id: string, changes: Row = {}): Promise<Row> {
     charging_points: String(held.chargingPoints ?? 1),
     status: held.status,
     checked_on: held.confirmedOn!,
-    reviewed_on: held.check!.reviewedOn,
+    reviewed_on: Object.keys(changes).length > 0 ? today : held.check!.reviewedOn,
     finding_note: held.findingNote ?? '',
     ...changes,
   });
@@ -377,6 +381,174 @@ describe('applying', () => {
   });
 });
 
+describe('changed facts need a later review (BR-18, AC-32)', () => {
+  const full = row({
+    road: 'NH-T',
+    direction: 'towards',
+    towards: 'Test City',
+    operator: 'Operator 1',
+    connector_2_type: 'Round plug',
+    connector_2_quantity: '1',
+    connector_2_power_kw: '7',
+    opening_hours: '6 am to 11 pm',
+    price: 'Rs 18',
+    price_seen_on: '2026-12-19',
+    printed_number: 'A1',
+    vehicles_served: 'Cars',
+    how_checked: 'By the operator',
+    source: 'Operator permission',
+    permission_ref: 'P1',
+    finding_note: 'Gate 2',
+  });
+  const second = { quantity: 'connector_2_quantity', power: 'connector_2_power_kw' } as const;
+  const later = { reviewed_on: '2026-12-22' };
+
+  // What the reason names, and the change.
+  const compared: [string, Row][] = [
+    ['name', { name: 'New name' }],
+    ['address', { address: 'Plot 9, Test Road' }],
+    ['pin_code', { pin_code: '000001' }],
+    ['latitude', { latitude: '0.1001' }],
+    ['longitude', { longitude: '0.0001' }],
+    ['road', { road: 'NH-U' }],
+    ['direction, towards', { direction: 'both', towards: '' }],
+    ['towards', { towards: 'Test Town' }],
+    ['network', { network: 'N2' }],
+    ['network', { network: 'New Net' }],
+    ['network', { network: 'Network not known' }],
+    ['operator', { operator: 'Operator 2' }],
+    ['operator', { operator: '' }],
+    ['connectors', { connector_1_type: 'Type 2' }],
+    ['connectors', { connector_1_quantity: '3' }],
+    ['connectors', { connector_1_power_kw: '50' }],
+    ['connectors', { connector_1_power_kw: 'not known' }],
+    ['connectors', { connector_2_type: 'Square plug' }],
+    ['connectors', { connector_2_type: '', [second.quantity]: '', [second.power]: '' }],
+    ['charging_points', { charging_points: '3' }],
+    ['status', { status: 'Out of service' }],
+    ['status', { status: 'Removed' }],
+    ['access', { access: 'Customers only' }],
+    ['opening_hours', { opening_hours: '24 hours' }],
+    ['price', { price: 'Rs 20' }],
+    ['price_seen_on', { price_seen_on: '2026-12-20' }],
+    ['printed_number', { printed_number: 'A2' }],
+    ['vehicles_served', { vehicles_served: 'Two- and three-wheelers only' }],
+    ['how_checked', { how_checked: 'In person', source: 'Own check' }],
+    ['checked_on', { checked_on: '2026-12-21' }],
+    ['licence', { licence: 'Permission P1' }],
+    ['permission_ref', { permission_ref: 'P2' }],
+    ['evidence_ref', { evidence_ref: 'other-evidence' }],
+    ['finding_note', { finding_note: 'Gate 3' }],
+    ['finding_note', { finding_note: '' }],
+    // The import leaves this one out, so the station would lose its note.
+    ['finding_note', { finding_note: 'Call 98765 43210' }],
+    ['name, status', { name: 'New name', status: 'Unknown' }],
+  ];
+  const free: Row[] = [
+    { state: 'test-state' },
+    { area: 'test-city' },
+    { accuracy_m: '12' },
+    { network: ' n1 ' },
+    { collector: 'TEST-M1' },
+    { reviewer: 'TEST-M1' },
+    { reviewed_on: '2026-12-20' },
+    later,
+    { duplicate_of: 'T1' },
+    { separate_from: 'T1' },
+    // Another order of the connectors.
+    {
+      connector_1_type: 'Round plug',
+      connector_1_quantity: '1',
+      connector_1_power_kw: '7',
+      connector_2_type: 'CCS2',
+      connector_2_quantity: '2',
+      connector_2_power_kw: '60',
+    },
+  ];
+
+  test('every column is tried below', () => {
+    const tried = new Set(
+      [...compared.map(([, changes]) => changes), ...free].flatMap(Object.keys),
+    );
+    const others = (column: Column) => column === 'station_id' || /^connector_[3-6]/.test(column);
+    expect(columns.filter((column) => !tried.has(column) && !others(column))).toEqual([]);
+  });
+
+  test('each changed fact is rejected, and accepted with a later review', async () => {
+    await apply([full]);
+    for (const [names, changes] of compared) {
+      const { report } = await check([{ ...full, ...changes }]);
+      expect([names, report.rejected]).toEqual([
+        names,
+        [
+          {
+            row: 2,
+            id: 'D1',
+            reasons: [
+              'reviewed_on must be later than 2026-12-21, the review that we hold, because ' +
+                `this changed: ${names}`,
+            ],
+            earlierVersionStays: true,
+          },
+        ],
+      ]);
+      const { counts } = (await check([{ ...full, ...changes, ...later }])).report;
+      expect([changes, counts.rejected, counts.changed + counts.removed]).toEqual([changes, 0, 1]);
+    }
+  });
+
+  test('what is no station fact can change without a new review', async () => {
+    await apply([full]);
+    for (const changes of free) {
+      const { report } = await check([{ ...full, ...changes }]);
+      expect([changes, report.rejected]).toEqual([changes, []]);
+    }
+    // The boundaries decide the area, not the reviewer.
+    await pool.query(
+      `UPDATE station SET area_id = (SELECT id FROM area WHERE slug = 'test-town')
+       WHERE public_id = 'D1'`,
+    );
+    const { report } = await check([full]);
+    expect(report.rejected).toEqual([]);
+    expect(report.changed.map(({ changes }) => changes.map(({ field }) => field))).toEqual([
+      ['area'],
+    ]);
+  });
+
+  test('a note that is left out is no change for a station without a note', async () => {
+    await apply([row()]);
+    const { report } = await check([row({ finding_note: 'Call 98765 43210' })]);
+    expect(report).toMatchObject({ rejected: [], counts: { unchanged: 1 } });
+  });
+
+  test('V16 and V17: the other row is imported, and a later review publishes it', async () => {
+    const power = { connector_1_power_kw: '60' };
+    const held = (await own('T1'))!;
+    const reviewed = held.check!.reviewedOn;
+    const t1 = await sheetRow('T1', { ...power, reviewed_on: reviewed });
+    const rejected = [
+      { id: 'T1', reasons: [expect.stringContaining('connectors')], earlierVersionStays: true },
+    ];
+    const expected = { rejected, counts: { added: 1, changed: 0, rejected: 1 } };
+    expect((await check([t1, row()])).report).toMatchObject(expected);
+    expect(await apply([t1, row()])).toMatchObject(expected);
+    expect(await own('T1')).toEqual(held);
+    expect(await own('D1')).toBeDefined();
+
+    const report = await apply([await sheetRow('T1', power)]);
+    expect(report.counts).toMatchObject({ changed: 1, rejected: 0 });
+    const ccs2 = (await getStation(pool, today, 'T1')).connectors.find((c) => c.code === 'CCS2');
+    expect(ccs2!.powerKw).toBe(60);
+  });
+
+  test('an outside source has no review, so its facts can change', async () => {
+    const outside = { source: 'F1', licence: 'Test Licence' };
+    await apply([row(outside)], 'f1');
+    const report = await apply([row({ ...outside, name: 'New name' })], 'f1');
+    expect(report.counts).toMatchObject({ changed: 1, rejected: 0 });
+  });
+});
+
 describe('possible duplicates (AC-78)', () => {
   // T1 is at 0.0100 with network N1. This is about 33 m away.
   const near = row({ latitude: '0.0103' });
@@ -449,6 +621,34 @@ describe('possible duplicates (AC-78)', () => {
     expect(report.counts).toMatchObject({ added: 1, possibleDuplicates: 0 });
     expect(report.remarks[0]!.remark).toContain('until its status is Removed');
     expect((await own('T1'))!.status).toBe('operational');
+  });
+
+  test('a duplicate of a station that is not there either is pointed out', async () => {
+    const at = (n: number) => ({ station_id: `D${n}`, latitude: `0.1${n}` });
+    const { report } = await check([
+      row({ ...at(1), duplicate_of: 'D2' }),
+      row({ ...at(2), reviewer: '' }),
+      row({ ...at(3), duplicate_of: 'D1' }),
+      row({ ...at(4), duplicate_of: 'D5' }),
+      row(at(5)),
+      row({ ...at(6), duplicate_of: 'T1' }),
+      // T6 is removed. D8 and D9 wait for a decision.
+      row({ ...at(7), duplicate_of: 'T6' }),
+      row(at(8)),
+      row({ ...at(8), station_id: 'D9' }),
+      row({ ...at(6), station_id: 'D10', duplicate_of: 'D8' }),
+    ]);
+    expect(report.leftOutAsDuplicate).toEqual([
+      { id: 'D1', of: 'D2', nothingLeft: true },
+      { id: 'D3', of: 'D1', nothingLeft: true },
+      { id: 'D4', of: 'D5' },
+      { id: 'D6', of: 'T1' },
+      { id: 'D7', of: 'T6', nothingLeft: true },
+      { id: 'D10', of: 'D8', nothingLeft: true },
+    ]);
+    const text = reportText(report);
+    expect(text).toContain('D1, a duplicate of D2. PLEASE LOOK');
+    expect(text).toContain('D4, a duplicate of D5\n');
   });
 
   test('an unknown network is flagged and not held back, another network is not flagged', async () => {
@@ -646,6 +846,15 @@ describe('who runs it (FC-11)', () => {
         newValue: 'not a maintainer',
       },
     ]);
+  });
+
+  test('somebody is refused for the true reason, also when the audit log cannot be written', async () => {
+    const busy = {
+      query: pool.query.bind(pool),
+      connect: () => Promise.reject(new Error('Another change is still running')),
+    } as unknown as typeof pool;
+    const attempt = requireMaintainer(busy, { command: 'x', changes }, 'visitor');
+    await expect(attempt).rejects.toMatchObject({ code: 3 });
   });
 
   test('a maintainer who left, an unknown account and no account are refused', async () => {

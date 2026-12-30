@@ -9,6 +9,7 @@ import { stationChanges, type Change, type StationRecord } from '../domain/recor
 import { networkKey } from '../domain/text.ts';
 import { checkRow, typeKeys, type CheckedRow, type Known } from './check-row.ts';
 import { nearPairs, pairKey, type Placed } from './duplicates.ts';
+import { unreviewedChange } from './facts.ts';
 import { sha256, type StationFile } from './read-csv.ts';
 import { emptyReport, type Decision, type DecisionToSave, type Report } from './report.ts';
 import { BadInput } from './text.ts';
@@ -80,6 +81,29 @@ function onCircle(byId: Map<string, CheckedRow[]>): Set<string> {
     if (first >= 0) for (const id of path.slice(first)) circle.add(id);
   }
   return circle;
+}
+
+/**
+ * The stations left out as a duplicate of one that is not there either, also through others that are
+ * left out. Each is visited once. There is no circle, because those rows are rejected.
+ */
+function duplicatesOfNothing(
+  leftOut: { id: string; of: string }[],
+  isThere: (id: string) => boolean,
+): Set<string> {
+  const target = new Map(leftOut.map(({ id, of }) => [id, of]));
+  const lost = new Map<string, boolean>();
+  for (const { id } of leftOut) {
+    const path: string[] = [];
+    let end = id;
+    while (target.has(end) && !lost.has(end)) {
+      path.push(end);
+      end = target.get(end)!;
+    }
+    const nothing = lost.get(end) ?? !isThere(end);
+    for (const passed of path) lost.set(passed, nothing);
+  }
+  return new Set([...lost].flatMap(([id, nothing]) => (nothing ? [id] : [])));
 }
 
 /** Two rows with one ID, and decisions that name nothing or each other. */
@@ -195,6 +219,16 @@ export async function makePlan(
     }
   }
   checkTogether(rows, held);
+  if (own) {
+    for (const row of rows) {
+      const before = row.id === null ? undefined : held.get(row.id);
+      if (!before || !row.record || row.problems.length > 0) continue;
+      const { record, newNetwork } = row;
+      const changes = changesOf({ record, held: before, newNetwork });
+      const problem = unreviewedChange(before, record, changes);
+      if (problem !== null) row.problems.push(problem);
+    }
+  }
 
   const accepted: Accepted[] = [];
   for (const row of rows) {
@@ -246,6 +280,7 @@ export async function makePlan(
   }
 
   const saves: Save[] = [];
+  const added = new Set<string>();
   const saved: Accepted[] = [];
   const statusOf = new Map(
     known.states.flatMap(({ areas }) => areas.map((area) => [area.slug, area] as const)),
@@ -268,6 +303,7 @@ export async function makePlan(
     const area = statusOf.get(record.area)!;
     if (!before) {
       report.added.push({ id, name: record.name, area: area.name });
+      added.add(id);
       saves.push(save);
     } else {
       const changes = changesOf({ ...save, held: before });
@@ -293,6 +329,12 @@ export async function makePlan(
     if (record.access === 'private') remark('is private, so drivers do not see it');
     if (!isCovered(area)) remark(`is in ${area.name}, which is not yet covered, so not shown`);
   }
+
+  const lost = duplicatesOfNothing(report.leftOutAsDuplicate, (id) => {
+    const there = after.get(id);
+    return there !== undefined && !there.removed && (held.has(id) || added.has(id));
+  });
+  for (const left of report.leftOutAsDuplicate) if (lost.has(left.id)) left.nothingLeft = true;
 
   for (const { id, noteLeftOut, blankPower } of saved) {
     if (noteLeftOut !== null) report.notesLeftOut.push({ id, reason: noteLeftOut });

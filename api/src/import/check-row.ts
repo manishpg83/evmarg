@@ -139,6 +139,10 @@ export function checkRow({ row, cells }: SheetRow, known: Known): CheckedRow {
     if (!idPattern.test(value)) {
       return bad('station_id', 'must be 1 to 20 letters, digits or hyphens, such as GJ0001');
     }
+    // It is part of a public web address. For another source it is the ID that the source uses.
+    if (source.own && /[0-9]{7}/.test(value.replaceAll('-', ''))) {
+      return bad('station_id', 'has 7 or more digits in a row, like a phone number');
+    }
     if (known.staff.has(value)) return bad('station_id', 'is a staff code, not a station ID');
     return value;
   };

@@ -58,7 +58,8 @@ function decode(bytes: Uint8Array): string {
 function split(text: string): string[][] {
   try {
     // The number of cells is checked below, to name the rows of the sheet.
-    return parse(text, { relax_column_count: true, record_delimiter: '\n' });
+    // Each row with another number is slow to read, so it stops one row after the most that we accept.
+    return parse(text, { relax_column_count: true, record_delimiter: '\n', to: maxRows + 2 });
   } catch (error) {
     if (!(error instanceof CsvError)) throw error;
     const line = typeof error.lines === 'number' ? ` near line ${error.lines}` : '';
@@ -96,6 +97,9 @@ export function readStationFile(bytes: Uint8Array): StationFile {
   checkHeader((split(text.split('\n', 1)[0]!)[0] ?? []).map(tidy));
   const [first = [], ...records] = split(text);
   const header = first.map(tidy);
+  if (records.length > maxRows) {
+    throw new BadFile(`The file has more than ${maxRows} rows, with the empty ones counted.`);
+  }
 
   const rows: SheetRow[] = [];
   const uneven: number[] = [];
@@ -116,6 +120,5 @@ export function readStationFile(bytes: Uint8Array): StationFile {
     throw new BadFile(`The file is damaged: the cells do not fit the columns in row ${some}.`);
   }
   if (rows.length === 0) throw new BadFile('The file has column names but no stations.');
-  if (rows.length > maxRows) throw new BadFile(`The file has more than ${maxRows} rows.`);
   return { sha256: sha256(bytes), rows };
 }
