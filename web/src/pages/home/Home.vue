@@ -137,87 +137,132 @@ watch(location, async (now) => {
 <template>
   <div>
     <section class="hero">
-      <div class="column">
-        <h1>{{ t('app.titles.home') }}</h1>
-        <p>{{ t('home.intro') }}</p>
-        <div role="status">
-          <BaseMessage v-if="offline" kind="warning">
-            <p>{{ t('home.offline') }}</p>
-            <BaseButton @click="locateAgain">{{ t('app.tryAgain') }}</BaseButton>
-          </BaseMessage>
-          <BaseMessage
-            v-else-if="location === 'refused' || location === 'not-found'"
-            kind="warning"
-          >
-            <i18n-t
-              :keypath="location === 'refused' ? 'home.location.refused' : 'home.location.notFound'"
-              tag="p"
-              scope="global"
-            >
-              <template #browse>
-                <RouterLink :to="{ name: 'states' }">{{ t('home.browse') }}</RouterLink>
-              </template>
-            </i18n-t>
-          </BaseMessage>
-        </div>
-        <BaseButton
-          main
-          class="big"
-          data-use-location
-          :aria-disabled="location === 'finding' || undefined"
-          @click="locate"
-        >
-          <BaseIcon name="location" />
-          {{ location === 'finding' ? t('home.location.finding') : t('home.location.use') }}
-        </BaseButton>
-        <div role="status">
-          <p v-if="location === 'finding'">{{ t('home.location.wait') }}</p>
-        </div>
-
-        <form @submit.prevent="submit">
-          <label for="place">{{ t('home.place.label') }}</label>
-          <div class="row">
-            <input
-              id="place"
-              ref="field"
-              type="search"
-              autocomplete="off"
-              enterkeyhint="search"
-              maxlength="80"
-              aria-describedby="place-message"
-              :value="text"
-              @input="type"
-            />
-            <button class="search">{{ t('home.place.search') }}</button>
+      <div class="hero-layout">
+        <div class="hero-copy">
+          <h1>{{ t('app.titles.home') }}</h1>
+          <p>{{ t('home.intro') }}</p>
+          <div class="route-art" aria-hidden="true">
+            <svg viewBox="0 0 360 112" fill="none">
+              <path
+                d="M4 78h92l40-46h80l42 46h98"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-dasharray="6 8"
+              />
+              <circle
+                cx="96"
+                cy="78"
+                r="8"
+                fill="var(--c-ink)"
+                stroke="var(--c-surface)"
+                stroke-width="3"
+              />
+              <circle
+                cx="258"
+                cy="78"
+                r="8"
+                fill="var(--c-ink)"
+                stroke="var(--c-surface)"
+                stroke-width="3"
+              />
+              <rect x="163" y="12" width="34" height="70" rx="4" fill="var(--c-surface)" />
+              <path d="M175 25h10v15h-10zM180 48l-5 10h6l-2 8 7-11h-5l2-7z" fill="var(--c-ink)" />
+              <path
+                d="M197 27h7a8 8 0 0 1 8 8v22a8 8 0 0 0 8 8h4"
+                stroke="var(--c-surface)"
+                stroke-width="2"
+              />
+              <path
+                d="M22 98h44M294 98h34"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </svg>
           </div>
-          <PlaceMessage
-            id="place-message"
-            :too-short="tooShort"
-            :found="places?.length"
-            :error="error"
-            @retry="searchAgain"
-          />
-          <template v-if="places?.length">
-            <ul ref="suggestions" class="suggestions" :aria-label="t('home.place.list')">
-              <li v-for="place in places" :key="place.id">
-                <a :href="searchHref" @click.prevent="choose(place)">
-                  <span>{{ place.name }}</span>
-                  <span v-if="repeated.has(place.name)" class="more">{{ place.context }}</span>
-                  <span v-if="!place.covered" class="more">{{ t('home.place.notCovered') }}</span>
-                </a>
-              </li>
-            </ul>
-            <i18n-t keypath="home.place.credit" tag="p" scope="global" class="credit">
-              <template #source>
-                <a href="https://www.openstreetmap.org/copyright">{{
-                  t('home.place.creditSource')
-                }}</a>
-              </template>
-            </i18n-t>
-          </template>
-        </form>
-        <div class="lane" aria-hidden="true"></div>
+        </div>
+        <div class="search-panel">
+          <div role="status">
+            <BaseMessage v-if="offline" kind="warning">
+              <p>{{ t('home.offline') }}</p>
+              <BaseButton @click="locateAgain">{{ t('app.tryAgain') }}</BaseButton>
+            </BaseMessage>
+            <BaseMessage
+              v-else-if="location === 'refused' || location === 'not-found'"
+              kind="warning"
+            >
+              <i18n-t
+                :keypath="
+                  location === 'refused' ? 'home.location.refused' : 'home.location.notFound'
+                "
+                tag="p"
+                scope="global"
+              >
+                <template #browse>
+                  <RouterLink :to="{ name: 'states' }">{{ t('home.browse') }}</RouterLink>
+                </template>
+              </i18n-t>
+            </BaseMessage>
+          </div>
+          <BaseButton
+            main
+            class="big"
+            data-use-location
+            :aria-disabled="location === 'finding' || undefined"
+            @click="locate"
+          >
+            <BaseIcon name="location" />
+            {{ location === 'finding' ? t('home.location.finding') : t('home.location.use') }}
+          </BaseButton>
+          <div role="status">
+            <p v-if="location === 'finding'">{{ t('home.location.wait') }}</p>
+          </div>
+
+          <form @submit.prevent="submit">
+            <label for="place">{{ t('home.place.label') }}</label>
+            <div class="row">
+              <input
+                id="place"
+                ref="field"
+                type="search"
+                autocomplete="off"
+                enterkeyhint="search"
+                maxlength="80"
+                aria-describedby="place-message"
+                :value="text"
+                @input="type"
+              />
+              <button class="search">{{ t('home.place.search') }}</button>
+            </div>
+            <PlaceMessage
+              id="place-message"
+              :too-short="tooShort"
+              :found="places?.length"
+              :error="error"
+              @retry="searchAgain"
+            />
+            <template v-if="places?.length">
+              <ul ref="suggestions" class="suggestions" :aria-label="t('home.place.list')">
+                <li v-for="place in places" :key="place.id">
+                  <a :href="searchHref" @click.prevent="choose(place)">
+                    <span>{{ place.name }}</span>
+                    <span v-if="repeated.has(place.name)" class="more">{{ place.context }}</span>
+                    <span v-if="!place.covered" class="more">{{ t('home.place.notCovered') }}</span>
+                  </a>
+                </li>
+              </ul>
+              <i18n-t keypath="home.place.credit" tag="p" scope="global" class="credit">
+                <template #source>
+                  <a href="https://www.openstreetmap.org/copyright">{{
+                    t('home.place.creditSource')
+                  }}</a>
+                </template>
+              </i18n-t>
+            </template>
+          </form>
+        </div>
       </div>
+      <div class="lane" aria-hidden="true"></div>
     </section>
     <CoveredAreas />
   </div>
@@ -225,9 +270,7 @@ watch(location, async (now) => {
 
 <style scoped>
 .hero {
-  --c-focus: var(--c-brand);
-
-  padding: var(--s-4) var(--s-4) 0;
+  padding: var(--s-6) var(--s-4) var(--s-5);
   background: var(--c-ink);
   color: var(--c-surface);
 }
@@ -238,9 +281,52 @@ watch(location, async (now) => {
   --c-focus: var(--c-link);
 }
 
-.column {
-  max-width: var(--w-text);
+.hero-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-6);
+  align-items: center;
+  max-width: 1120px;
   margin: 0 auto;
+}
+
+.hero-copy {
+  max-width: 520px;
+}
+
+.hero-copy h1 {
+  max-width: 13ch;
+  margin-bottom: var(--s-4);
+  font-size: clamp(var(--t-2xl), 5vw, 3.5rem);
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.hero-copy > p {
+  max-width: 40ch;
+  color: var(--c-surface);
+  font-size: 1.125rem;
+}
+
+.route-art {
+  max-width: 360px;
+  margin-top: var(--s-6);
+  color: var(--c-line);
+}
+
+.route-art svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.search-panel {
+  padding: var(--s-5);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-m);
+  background: var(--c-surface);
+  box-shadow: var(--sh-1);
+  color: var(--c-ink);
 }
 
 .big {
@@ -266,7 +352,7 @@ input {
   min-width: 0;
   min-height: var(--tap);
   padding: 0 var(--s-3);
-  border: 2px solid var(--c-surface);
+  border: 2px solid var(--c-control);
   border-radius: var(--r-m);
   background: var(--c-surface);
   color: var(--c-ink);
@@ -328,23 +414,42 @@ input {
 }
 
 .credit a {
-  color: inherit;
+  color: var(--c-link);
 }
 
 .lane {
-  height: 6px;
-  margin: var(--s-5) calc(-1 * var(--s-4)) 0;
+  max-width: 1120px;
+  height: 4px;
+  margin: var(--s-6) auto 0;
   background: repeating-linear-gradient(90deg, var(--c-brand) 0 40px, transparent 40px 72px);
-  transform: translateY(-12px);
 }
 
 @media (min-width: 960px) {
   .hero {
-    padding-top: var(--s-7);
+    padding: var(--s-7) var(--s-5) var(--s-6);
   }
 
-  h1 {
-    font-size: var(--t-2xl);
+  .hero-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(360px, 0.9fr);
+    gap: clamp(var(--s-6), 8vw, 112px);
+  }
+
+  .search-panel {
+    padding: var(--s-6);
+  }
+
+  .lane {
+    margin-top: var(--s-7);
+  }
+}
+
+@media (max-width: 420px) {
+  .search-panel {
+    padding: var(--s-4);
+  }
+
+  .row {
+    flex-direction: column;
   }
 }
 </style>

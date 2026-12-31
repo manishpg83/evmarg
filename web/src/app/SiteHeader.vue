@@ -34,8 +34,8 @@ const { t } = useI18n();
   align-items: center;
   justify-content: space-between;
   column-gap: var(--s-4);
-  min-height: 56px;
-  padding: 0 var(--s-4);
+  min-height: 72px;
+  padding: 0 max(var(--s-4), calc((100vw - 1120px) / 2));
   background: var(--c-ink);
 }
 
@@ -48,7 +48,7 @@ a {
 
 a:focus-visible {
   outline-color: var(--c-brand);
-  outline-offset: -3px;
+  outline-offset: 2px;
 }
 
 .logo {
@@ -65,5 +65,27 @@ a:focus-visible {
 
 .logo svg {
   flex: none;
+  width: 44px;
+  height: 46px;
+}
+
+nav a {
+  padding: 0 var(--s-3);
+  border: 1px solid var(--c-control);
+  border-radius: var(--r-m);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+nav a:hover {
+  background: var(--c-muted);
+}
+
+@media (max-width: 420px) {
+  .top {
+    min-height: 64px;
+    padding-right: var(--s-3);
+    padding-left: var(--s-3);
+  }
 }
 </style>

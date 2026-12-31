@@ -18,7 +18,7 @@ const { t } = useI18n();
 
 <style scoped>
 footer {
-  padding: var(--s-4);
+  padding: var(--s-5) var(--s-4);
   border-top: 1px solid var(--c-line);
   background: var(--c-surface);
 }
@@ -26,12 +26,18 @@ footer {
 nav {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   column-gap: var(--s-5);
+  max-width: 1120px;
+  margin: 0 auto;
 }
 
 a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  font-weight: 600;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 </style>

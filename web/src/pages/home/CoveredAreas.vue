@@ -55,7 +55,7 @@ const parts = computed(() =>
 
 <style scoped>
 .coverage-section {
-  padding: var(--s-4);
+  padding: var(--s-6) var(--s-4);
 }
 
 /* Focused by LoadFailure.vue after "Try again", never by Tab. */
@@ -64,8 +64,17 @@ const parts = computed(() =>
 }
 
 .column {
-  max-width: var(--w-text);
+  max-width: 1120px;
   margin: 0 auto;
+  padding: var(--s-5);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-m);
+  background: var(--c-surface);
+}
+
+h2 {
+  margin-bottom: var(--s-4);
+  font-size: var(--t-xl);
 }
 
 .areas {
@@ -75,7 +84,12 @@ const parts = computed(() =>
 }
 
 .areas li {
-  padding: var(--s-2) 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3) 0;
   border-bottom: 1px solid var(--c-line);
 }
 
@@ -83,13 +97,23 @@ const parts = computed(() =>
   display: flex;
   align-items: center;
   width: fit-content;
-  min-height: 32px;
+  min-height: var(--tap);
   font-weight: 700;
 }
 
 @media (min-width: 960px) {
   .coverage-section {
+    padding: var(--s-7) var(--s-5);
+  }
+
+  .column {
     padding: var(--s-6);
+  }
+
+  .areas {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--s-6);
   }
 }
 </style>
